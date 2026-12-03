@@ -152,8 +152,8 @@ impl PyEquationOfState {
     ///     Base of the ion diameters in the Born term: hard-sphere diameter 0.88 σ_i ("hs"; Held et
     ///     al. 2014) or σ_i ("sigma"; Bülow et al. 2021). Defaults to "hs".
     /// dh_delta : float, optional
-    ///     Correction added to the diameter of all ions in the Debye-Hückel term of the variant "dh"
-    ///     (in Angstrom). Defaults to 0.
+    ///     Correction added to the diameter of all ions in the Debye-Hückel term of the variants "dh"
+    ///     and "bidh" (in Angstrom; in "bidh" not in the contact distance of the ion pairs). Defaults to 0.
     /// ion_pairing_constant : "bjerrum" | "ebeling" | "shell", optional
     ///     Association constant of the ion pairs of the variants "bidh" and "bimsa": Bjerrum
     ///     (zero below l_B |z_i z_j| / d_ij = 2), Ebeling (analytic), or the Bjerrum integral over the

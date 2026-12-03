@@ -78,7 +78,8 @@ pub struct EPcpSaftOptions {
     pub born_delta_anion: f64,
     /// Base of the ion diameters in the Born term
     pub born_diameter: BornDiameter,
-    /// Correction added to the diameter of all ions in the Debye-Hückel term (variant DebyeHueckel; Angstrom)
+    /// Correction added to the diameter of all ions in the Debye-Hückel term (variants DebyeHueckel and BiDH; in BiDH
+    /// not in the contact distance of the ion pairs; Angstrom)
     pub dh_delta: f64,
     /// Association constant of the ion pairs (variants BiDH and BiMSA); the value of
     /// [PairingConstant::Shell] is the initial binding distance factor θ (adjustable parameter `shell_factor`)
@@ -287,6 +288,8 @@ impl EPcpSaft {
                 ),
                 EPcpSaftVariants::BiDH => {
                     let (rho, z, di, g, fp) = ion_pair_input(p, state, &d);
+                    let d_dh = p.dh_diameter(state.temperature);
+                    let di_dh: Vec<D> = p.ionic_comp.iter().map(|&i| d_dh[i]).collect();
                     let constant = self.options.ion_pairing_constant;
                     f(
                         "BiDH",
@@ -294,6 +297,7 @@ impl EPcpSaft {
                             &rho,
                             &z,
                             &di,
+                            &di_dh,
                             &g,
                             &fp,
                             bjerrum_length,
@@ -366,7 +370,7 @@ impl<D: DualNum<Primitive = f64> + Copy> EPcpSaftPars<D> {
         zeta
     }
 
-    /// Debye-Hückel diameter: hard-sphere diameter plus dh_delta (all ions).
+    /// Debye-Hückel diameter: hard-sphere diameter plus dh_delta (all ions; variants DebyeHueckel and BiDH).
     pub fn dh_diameter(&self, temperature: D) -> DVector<D> {
         let mut d = self.diameter(temperature);
         for &i in &self.ionic_comp {

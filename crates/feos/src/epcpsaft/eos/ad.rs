@@ -156,9 +156,12 @@ impl EPcpSaftAD<f64> {
                 BornDeltaCation => seed(&mut p.born_delta[0]),
                 BornDeltaAnion => seed(&mut p.born_delta[1]),
                 DhDelta => {
-                    if variant != EPcpSaftVariants::DebyeHueckel {
+                    if !matches!(
+                        variant,
+                        EPcpSaftVariants::DebyeHueckel | EPcpSaftVariants::BiDH
+                    ) {
                         return error(format!(
-                            "{parameter:?}: the Debye-Hückel diameter is used only by the variant DebyeHueckel"
+                            "{parameter:?}: the Debye-Hückel diameter is used only by the variants DebyeHueckel and BiDH"
                         ));
                     }
                     seed(&mut p.dh_delta)
@@ -870,7 +873,8 @@ mod tests {
     }
 
     /// Derivatives of the ion-pairing variants (BiDH, BiMSA) with respect to the pairing parameter and the ion
-    /// parameters (screening parameter and fractions of non-paired ions solved inside).
+    /// parameters (screening parameter and fractions of non-paired ions solved inside); BiDH also with respect to
+    /// the shift of the Debye-Hückel diameters.
     #[test]
     fn gradient_ion_pairing() -> FeosResult<()> {
         use super::super::{EPcpSaftVariants::*, PairingConstant::*};
@@ -903,6 +907,27 @@ mod tests {
                     }),
                 ),
             ];
+            // shift of the Debye-Hückel diameters: BiDH only (not the contact distance of the pairs)
+            if variant == BiDH {
+                let shifted = EPcpSaft::with_options(
+                    EPcpSaftParameters::new(water_nacl_records(), binary.clone())?,
+                    super::super::EPcpSaftOptions {
+                        dh_delta: 0.3,
+                        ..options
+                    },
+                )?;
+                check_gradient(
+                    shifted,
+                    state.clone(),
+                    [DhDelta, Sigma(1), IonPairing(1, 2)],
+                )?;
+            } else {
+                let ad = EPcpSaftAD::new(Arc::new(EPcpSaft::with_options(
+                    EPcpSaftParameters::new(water_nacl_records(), binary.clone())?,
+                    options,
+                )?));
+                assert!(ad.derivatives([DhDelta]).is_err());
+            }
             let eos = EPcpSaft::with_options(
                 EPcpSaftParameters::new(water_nacl_records(), binary)?,
                 options,
