@@ -246,7 +246,7 @@ impl FromSegmentsBinary for EPcpSaftBinaryRecord {
     }
 }
 
-/// Parameter set required for the ePCP-SAFT equation of state and Helmholtz energy functional.
+/// Parameter set required for the ePCP-SAFT equation of state.
 pub type EPcpSaftParameters =
     Parameters<EPcpSaftRecord, EPcpSaftBinaryRecord, EPcpSaftAssociationRecord>;
 

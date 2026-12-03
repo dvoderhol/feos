@@ -5,6 +5,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Added
+- Added the ePCP-SAFT equation of state (feature `epcpsaft`): PCP-SAFT with ion-ion contributions (Debye-Hückel, mean spherical approximation, BiDH, BiMSA), a Born contribution and the permittivity model of Rueben et al. (2024); `EquationOfState.epcpsaft` and `State.permittivity` in Python.
+- Added properties of electrolyte solutions relative to the pure solvent, optionally with reaction equilibria (`ElectrolyteProperties`), and `Property.electrolyte_properties_derivatives` with derivatives with respect to the ePCP-SAFT parameters in Python.
+
+### Changed
+- The density iteration accepts the converged density if the pressure tolerance is below the rounding error of the pressure.
 
 ## [0.11.0](https://github.com/feos-org/feos/releases/tag/v0.11.0) - 2026-11-18
 ### Added

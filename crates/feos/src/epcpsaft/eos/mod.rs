@@ -46,9 +46,9 @@ pub enum EPcpSaftVariants {
     DebyeHueckel,
     /// Mean spherical approximation of the primitive model (Blum 1975).
     MeanSphericalApproximation,
-    /// Debye-Hückel term with ion pairing (BiDH; Naseri Boroujeni et al. 2023), see the module `bidh`.
+    /// Debye-Hückel term with ion pairing (BiDH; Naseri Boroujeni et al. 2023).
     BiDH,
-    /// Binding mean spherical approximation (BiMSA; Bernard and Blum 1996), see the module `bimsa`.
+    /// Binding mean spherical approximation (BiMSA; Bernard and Blum 1996).
     BiMSA,
 }
 
@@ -61,7 +61,7 @@ pub enum BornDiameter {
     Sigma,
 }
 
-/// Customization options for the ePCP-SAFT equation of state and functional.
+/// Customization options for the ePCP-SAFT equation of state.
 #[derive(Copy, Clone)]
 pub struct EPcpSaftOptions {
     pub max_eta: f64,
@@ -445,8 +445,28 @@ impl ResidualDyn for EPcpSaft {
 }
 
 impl Subset for EPcpSaft {
+    /// The component that scales the permittivity offset keeps its index in the subset. If the
+    /// subset does not contain it, its density and thereby the scaled offset are zero.
     fn subset(&self, component_list: &[usize]) -> Self {
-        Self::with_options(self.parameters.subset(component_list), self.options).unwrap()
+        let mut options = self.options;
+        let scaled = options
+            .permittivity_offset_density
+            .iter()
+            .any(|&d| d != 0.0);
+        match component_list
+            .iter()
+            .position(|&i| i == options.permittivity_offset_component)
+        {
+            Some(i) => options.permittivity_offset_component = i,
+            None => {
+                options.permittivity_offset_component = 0;
+                if scaled {
+                    options.permittivity_offset = [0.0; 12];
+                    options.permittivity_offset_density = [0.0; 12];
+                }
+            }
+        }
+        Self::with_options(self.parameters.subset(component_list), options).unwrap()
     }
 }
 
@@ -456,7 +476,8 @@ impl Molarweight for EPcpSaft {
     }
 }
 
-/// Used by the Helmholtz energy functional.
+/// Hard-sphere properties of the PC-SAFT segments (as `crate::pcsaft`); the hard-sphere term of
+/// this module is compared with `crate::hard_sphere::HardSphere` in the tests.
 impl HardSphereProperties for EPcpSaftPars {
     fn monomer_shape<N: DualNum<Primitive = f64>>(&self, _: N) -> MonomerShape<'_, N> {
         MonomerShape::NonSpherical(&self.m)
@@ -467,7 +488,7 @@ impl HardSphereProperties for EPcpSaftPars {
     }
 }
 
-/// Used by the Helmholtz energy functional.
+/// Association strength of PC-SAFT (as `crate::pcsaft`) for `crate::association`.
 impl AssociationStrength for EPcpSaftPars {
     type Record = EPcpSaftAssociationRecord;
 
@@ -571,7 +592,7 @@ impl EntropyScaling for EPcpSaft {
         _: &DVector<f64>,
     ) -> Diffusivity {
         if self.components() != 1 {
-            panic!("Diffusion coefficients in PC-SAFT are only implemented for pure components!");
+            panic!("Diffusion coefficients in ePCP-SAFT are only implemented for pure components!");
         }
         let p = &self.params;
         let mw = &self.parameters.molar_weight;
@@ -588,7 +609,7 @@ impl EntropyScaling for EPcpSaft {
 
     fn diffusion_correlation(&self, s_res: f64, x: &DVector<f64>) -> f64 {
         if self.components() != 1 {
-            panic!("Diffusion coefficients in PC-SAFT are only implemented for pure components!");
+            panic!("Diffusion coefficients in ePCP-SAFT are only implemented for pure components!");
         }
         let coefficients = self
             .params
@@ -614,7 +635,7 @@ impl EntropyScaling for EPcpSaft {
         molefracs: &DVector<f64>,
     ) -> ThermalConductivity {
         if self.components() != 1 {
-            panic!("Thermal conductivity in PC-SAFT is only implemented for pure components!");
+            panic!("Thermal conductivity in ePCP-SAFT is only implemented for pure components!");
         }
         let p = &self.params;
         let mws = self.molar_weight();
@@ -652,7 +673,7 @@ impl EntropyScaling for EPcpSaft {
 
     fn thermal_conductivity_correlation(&self, s_res: f64, x: &DVector<f64>) -> f64 {
         if self.components() != 1 {
-            panic!("Thermal conductivity in PC-SAFT is only implemented for pure components!");
+            panic!("Thermal conductivity in ePCP-SAFT is only implemented for pure components!");
         }
         let coefficients = self
             .params
@@ -1108,6 +1129,37 @@ mod tests_electrolyte {
         assert!(new(0).is_ok());
         assert!(new(1).is_err());
         assert!(new(3).is_err());
+    }
+
+    /// A subset keeps the component that scales the permittivity offset (with its new index);
+    /// without that component the scaled offset is zero, as in the full system at zero density of
+    /// the component.
+    #[test]
+    fn subset_permittivity_offset() -> FeosResult<()> {
+        let options = EPcpSaftOptions {
+            permittivity_offset: [0.5; 12],
+            permittivity_offset_density: [0.03; 12],
+            ..Default::default()
+        };
+        let eos = EPcpSaft::with_options(water_nacl_parameters(), options)?;
+        let reordered = eos.subset(&[1, 2, 0]);
+        assert_eq!(reordered.options.permittivity_offset_component, 2);
+        let full = StateHD::new(298.15, 30.0, &dvector![0.9, 0.05, 0.05]);
+        let sub = StateHD::new(298.15, 30.0, &dvector![0.05, 0.05, 0.9]);
+        assert_relative_eq!(
+            eos.permittivity(&full).unwrap(),
+            reordered.permittivity(&sub).unwrap(),
+            max_relative = 1e-12
+        );
+        let ions = eos.subset(&[1, 2]);
+        let full = StateHD::new(298.15, 30.0, &dvector![0.0, 0.5, 0.5]);
+        let sub = StateHD::new(298.15, 30.0, &dvector![0.5, 0.5]);
+        assert_relative_eq!(
+            eos.permittivity(&full).unwrap(),
+            ions.permittivity(&sub).unwrap(),
+            max_relative = 1e-12
+        );
+        Ok(())
     }
 
     /// The permittivity record does not change the Helmholtz energy of a system without ions.

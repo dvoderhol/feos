@@ -165,7 +165,7 @@ impl<D: DualNum<Primitive = f64, Inner = f64> + Copy> ElectrolyteProperties<D> {
                 ));
             }
             if r.stoichiometry[solvent] != 0.0 {
-                return Err(FeosError::NotConverged(
+                return Err(FeosError::IncompatibleParameters(
                     "reaction equilibrium: the solvent must not take part in a reaction".into(),
                 ));
             }
@@ -379,8 +379,8 @@ fn equilibrium<E: Residual<Dyn, D>, D: DualNum<Primitive = f64, Inner = f64> + C
             }
         }
         if !(lo.is_finite() && hi.is_finite() && hi > lo) {
-            return Err(FeosError::NotConverged(
-                "reaction equilibrium: no feasible extent".into(),
+            return Err(FeosError::Error(
+                "reaction equilibrium: no feasible extent for the given amounts".into(),
             ));
         }
         xi[r] = 0.5 * (lo + hi);
