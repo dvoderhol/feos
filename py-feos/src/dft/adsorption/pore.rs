@@ -125,9 +125,10 @@ impl PyGrid {
 /// Parameters
 /// ----------
 /// regions : numpy.ndarray[int]
-///     Region of every grid point (shape of the grid); negative values: no region.
+///     Region of every grid point (shape of the grid, any integer dtype); negative values: no
+///     region.
 /// coupling : SIArray2
-///     Symmetric interaction energies W_kl.
+///     Symmetric interaction energies W_kl (square, one row per region).
 ///
 /// Returns
 /// -------
@@ -140,16 +141,39 @@ pub struct PyRegionMeanField(pub RegionMeanField<IxDyn>);
 #[pymethods]
 impl PyRegionMeanField {
     #[new]
-    fn new(regions: PyReadonlyArrayDyn<i64>, coupling: Energy<ArrayD<f64>>) -> PyResult<Self> {
-        let regions = regions.as_array().mapv(|k| k as isize);
-        let coupling = coupling
-            .to_reduced()
-            .into_dimensionality::<Ix2>()
-            .map_err(|e| pyo3::exceptions::PyValueError::new_err(format!("coupling: {e}")))?;
+    fn new(regions: &Bound<'_, PyAny>, coupling: Energy<Array2<f64>>) -> PyResult<Self> {
+        let regions = if let Ok(r) = regions.extract::<PyReadonlyArrayDyn<i64>>() {
+            r.as_array().mapv(|k| k as isize)
+        } else if let Ok(r) = regions.extract::<PyReadonlyArrayDyn<i32>>() {
+            r.as_array().mapv(|k| k as isize)
+        } else {
+            return Err(pyo3::exceptions::PyTypeError::new_err(
+                "regions must be a numpy array of int64 or int32",
+            ));
+        };
         Ok(Self(
-            RegionMeanField::new(regions, Energy::from_reduced(coupling))
-                .map_err(PyFeosError::from)?,
+            RegionMeanField::new(regions, coupling).map_err(PyFeosError::from)?,
         ))
+    }
+
+    /// The region of every grid point (negative values: no region).
+    #[getter]
+    fn get_regions<'py>(&self, py: Python<'py>) -> Bound<'py, PyArrayDyn<i64>> {
+        self.0.regions().mapv(|k| k as i64).to_pyarray(py)
+    }
+
+    /// The interaction energies W_kl.
+    #[getter]
+    fn get_coupling(&self) -> Energy<Array2<f64>> {
+        self.0.coupling().clone()
+    }
+
+    fn __repr__(&self) -> String {
+        format!(
+            "RegionMeanField(regions: {}, grid shape: {:?})",
+            self.0.coupling().shape()[0],
+            self.0.regions().shape()
+        )
     }
 }
 

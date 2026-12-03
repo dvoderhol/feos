@@ -61,14 +61,17 @@ class _Pore3DBase:
         self.grid = periodic_grid(self.cellpar, vext_k.shape)
         self.external_potential = external_potential(vext_k)
 
-    def initialize(self, bulk, density=None, specification=None):
+    def initialize(self, bulk, density=None, specification=None, mean_field=None):
         if self.temperature is not None:
             t_bulk = float(bulk.temperature / si.KELVIN)
             if abs(t_bulk - self.temperature) > 1e-6:
                 import warnings
                 warnings.warn(f"V_ext was averaged at {self.temperature} K but the bulk state is at {t_bulk} K")
         spec = specification if specification is not None else feos.PoreSpecification.ChemicalPotential
-        return feos.PoreProfile(self.grid, bulk, self.external_potential, density=density, specification=spec)
+        if mean_field is None:
+            return feos.PoreProfile(self.grid, bulk, self.external_potential, density=density, specification=spec)
+        return feos.PoreProfile(self.grid, bulk, self.external_potential, density=density, specification=spec,
+                                mean_field=mean_field)
 
     def henry_coefficient(self, temperature_k):
         """K_H in mol/(kg Pa) from the grid potential (equals feos PoreProfile.henry_coefficients).
@@ -123,7 +126,8 @@ class LJPore3D(_Pore3DBase):
         super().__init__(par, v, float(atoms.get_masses().sum()), m=m)
 
 
-def adaptive_isotherm(functional, pore, temperature_k, pressures_bar, solver=None, max_halvings=16, growth=1.5):
+def adaptive_isotherm(functional, pore, temperature_k, pressures_bar, solver=None, max_halvings=16, growth=1.5,
+                      mean_field=None):
     """Adsorption branch with adaptive pressure continuation, to locate the end of a branch (turning point).
 
     feos' `Adsorption.adsorption_isotherm` continues from the previous profile and, after a failed point, restarts
@@ -133,20 +137,21 @@ def adaptive_isotherm(functional, pore, temperature_k, pressures_bar, solver=Non
     Each target pressure is reached from the last converged profile; on failure the step in ln p is
     halved (up to `max_halvings` times). Returns dict with the converged target pressures, absolute
     loadings (mol/kg) and profiles, plus `p_end` if the branch ends before the last target (turning point).
+    `mean_field`: optional feos.RegionMeanField added to every profile.
     """
     if np.any(np.diff(pressures_bar) <= 0):
         raise ValueError("adaptive_isotherm follows the adsorption branch: pressures must be strictly increasing")
     solver = solver or feos.DFTSolver().newton(max_iter=50)
     T = temperature_k * si.KELVIN
     state = lambda p: feos.State(functional, T, pressure=p * si.BAR)  # noqa: E731
-    prof = pore.initialize(state(pressures_bar[0])).solve(solver)
+    prof = pore.initialize(state(pressures_bar[0]), mean_field=mean_field).solve(solver)
     p_cur, out_p, out_n, profiles, p_end = pressures_bar[0], [], [], [], None
     for p_t in pressures_bar:
         step, halvings = np.log(p_t / p_cur), 0
         while p_cur < p_t * (1 - 1e-12):
             p_new = min(p_t, p_cur * np.exp(step))
             try:
-                prof = pore.initialize(state(p_new), density=prof.density).solve(solver)
+                prof = pore.initialize(state(p_new), density=prof.density, mean_field=mean_field).solve(solver)
                 p_cur, step = p_new, step * growth
             except Exception:  # noqa: BLE001
                 step, halvings = step / 2, halvings + 1
@@ -159,7 +164,7 @@ def adaptive_isotherm(functional, pore, temperature_k, pressures_bar, solver=Non
     return {"pressure_bar": np.array(out_p), "mol_per_kg": np.array(out_n), "profiles": profiles, "p_end": p_end}
 
 
-def canonical_isotherm(functional, pore, temperature_k, n_molecules, solver=None, density=None):
+def canonical_isotherm(functional, pore, temperature_k, n_molecules, solver=None, density=None, mean_field=None):
     """Isotherm traced in the number of molecules N (feos PoreSpecification.Moles): for each N the
     density profile is solved with the chemical potential as unknown; feos then updates the bulk state
     in equilibrium with the pore, which gives p(N). Unlike pressure control this passes through
@@ -167,18 +172,20 @@ def canonical_isotherm(functional, pore, temperature_k, n_molecules, solver=None
 
     `n_molecules`: increasing numbers of molecules per cell (single component). Returns dict with
     N per cell, pressure / bar, mol/kg and the profiles; stops at the first N that does not converge.
+    `mean_field`: optional feos.RegionMeanField added to every profile.
     """
     solver = solver or feos.DFTSolver().newton(max_iter=100)
     NAV = 6.02214076e23
     T = temperature_k * si.KELVIN
     # start from a low-pressure grand-canonical profile
     bulk = feos.State(functional, T, pressure=1e-4 * si.BAR, density_initialization="vapor")
-    prof = pore.initialize(bulk, density=density).solve(solver)
+    prof = pore.initialize(bulk, density=density, mean_field=mean_field).solve(solver)
     out_n, out_p, profiles, failed = [], [], [], None
     for n in n_molecules:
         spec = feos.PoreSpecification.Moles(np.array([n / NAV]) * si.MOL)
         try:
-            prof = pore.initialize(prof.bulk, density=prof.density, specification=spec).solve(solver)
+            prof = pore.initialize(prof.bulk, density=prof.density, specification=spec,
+                                   mean_field=mean_field).solve(solver)
         except Exception as e:  # noqa: BLE001
             failed = (n, str(e)[:100])
             break

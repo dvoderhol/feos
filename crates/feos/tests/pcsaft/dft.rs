@@ -411,11 +411,104 @@ fn test_association_functional() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
+fn test_region_mean_field_shift() -> Result<(), Box<dyn Error>> {
+    // One region covering the whole grid with coupling w: the mean field is the constant potential
+    // v = w N, so the profile equals the profile without mean field in the external potential
+    // V + w N, and Omega_mf = Omega(V + w N) - w N^2 / 2. Checks the integration weights, sign,
+    // factor 1/2 and temperature convention in all one-dimensional geometries.
+    let func = &PcSaftFunctional::new(parameters("methane")?);
+    let temperature = 200.0 * KELVIN;
+    let bulk = State::new_npt(&func, temperature, 5.0 * BAR, (), None)?;
+    let kt = (KB * temperature).to_reduced();
+    for (g, geometry) in [
+        Geometry::Cartesian,
+        Geometry::Cylindrical,
+        Geometry::Spherical,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let pore = Pore1D::new(
+            &func,
+            geometry,
+            20.0 * ANGSTROM,
+            ExternalPotential::LJ93 {
+                sigma_ss: 3.0,
+                epsilon_k_ss: 100.0,
+                rho_s: 0.08,
+            },
+            Some(256),
+        );
+        // coupling scaled with the number of molecules N0 without mean field, so that v = w N is of
+        // the order of -kT/2 (for a strongly attractive w N the profile has no stable solution); repulsive and attractive
+        let n0 = pore
+            .initialize(&bulk, None, PoreSpecification::ChemicalPotential)?
+            .solve(None)?
+            .profile
+            .total_moles()
+            .to_reduced();
+        for w in [0.5 * kt / n0, -0.1 * kt / n0] {
+            let mean_field =
+                RegionMeanField::new(Array1::zeros(256), Energy::from_reduced(arr2(&[[w]])))?;
+            let mf = PoreProfile::new(
+                pore.grid.clone(),
+                &bulk,
+                &pore.external_potential,
+                None,
+                PoreSpecification::ChemicalPotential,
+            )
+            .with_mean_field(Some(&mean_field))?
+            .solve(None)
+            .map_err(|e| format!("geometry {g}, mean field: {e}"))?;
+            let n = mf.profile.region_moles().unwrap().to_reduced()[0];
+            assert_relative_eq!(
+                mf.profile.region_potential().unwrap().to_reduced()[0],
+                w * n,
+                max_relative = 1e-12
+            );
+            assert_relative_eq!(
+                n,
+                mf.profile.total_moles().to_reduced(),
+                max_relative = 1e-12
+            );
+            let shifted: Energy<ndarray::Array2<f64>> =
+                &pore.external_potential + Energy::from_reduced(w * n);
+            let plain: PoreProfile<ndarray::Ix1, _> = PoreProfile::new(
+                pore.grid.clone(),
+                &bulk,
+                &shifted,
+                None,
+                PoreSpecification::ChemicalPotential,
+            )
+            .solve(None)
+            .map_err(|e| format!("geometry {g}, shifted potential: {e}"))?;
+            let rho_mf = mf.profile.density.to_reduced();
+            let rho = plain.profile.density.to_reduced();
+            let dev = (&rho_mf - &rho)
+                .mapv(f64::abs)
+                .fold(0.0f64, |m, &x| m.max(x));
+            assert!(
+                dev < 1e-8 * rho.fold(0.0f64, |m, &x| m.max(x)),
+                "geometry {g}: max deviation {dev}"
+            );
+            assert_relative_eq!(
+                mf.grand_potential.unwrap().to_reduced(),
+                plain.grand_potential.unwrap().to_reduced() - 0.5 * w * n * n,
+                max_relative = 1e-8
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn test_region_mean_field() -> Result<(), Box<dyn Error>> {
-    // methane (m = 1) in a slit pore, two regions (wall layer and next layer) with attractive and
-    // repulsive couplings; checks: zero coupling gives the profile without mean field, the grand
-    // potential satisfies dOmega/dmu = -N (Gibbs adsorption equation), and an attractive coupling
-    // increases the adsorption
+    // methane (m = 1) in a slit pore; the grid of a Cartesian Pore1D runs from the pore centre
+    // (z = 0) to the wall, regions: the central eighth and the next eighth of the grid, with
+    // attractive and repulsive couplings. Checks: zero coupling gives the profile without mean
+    // field; Newton, Picard and Anderson give the same profile; dOmega/dmu = -N (Gibbs adsorption
+    // equation); dN/dmu from the implicit derivative (Newton Jacobian) equals the finite
+    // difference; an attractive coupling increases the adsorption.
     let func = &PcSaftFunctional::new(parameters("methane")?);
     let temperature = 200.0 * KELVIN;
     let n_grid = 512;
@@ -436,23 +529,24 @@ fn test_region_mean_field() -> Result<(), Box<dyn Error>> {
         _ => -1,
     });
     let kt = (KB * temperature).to_reduced();
-    let solve = |p: Pressure, coupling: [[f64; 2]; 2]| -> FeosResult<_> {
-        let bulk = State::new_npt(&func, temperature, p, (), None)?;
-        let coupling = Energy::from_reduced(arr2(&coupling) * kt);
-        let mean_field = RegionMeanField::new(regions.clone(), coupling)?;
-        let profile = PoreProfile::new(
-            pore.grid.clone(),
-            &bulk,
-            &pore.external_potential,
-            None,
-            PoreSpecification::ChemicalPotential,
-        )
-        .with_mean_field(Some(&mean_field))?
-        .solve(None)?;
-        let mu = bulk.residual_chemical_potential().get(0)
-            + RGAS * temperature * bulk.density.to_reduced().ln();
-        Ok((profile, mu))
-    };
+    let solve =
+        |p: Pressure, coupling: [[f64; 2]; 2], solver: Option<&DFTSolver>| -> FeosResult<_> {
+            let bulk = State::new_npt(&func, temperature, p, (), None)?;
+            let coupling = Energy::from_reduced(arr2(&coupling) * kt);
+            let mean_field = RegionMeanField::new(regions.clone(), coupling)?;
+            let profile = PoreProfile::new(
+                pore.grid.clone(),
+                &bulk,
+                &pore.external_potential,
+                None,
+                PoreSpecification::ChemicalPotential,
+            )
+            .with_mean_field(Some(&mean_field))?
+            .solve(solver)?;
+            let mu = bulk.residual_chemical_potential().get(0)
+                + RGAS * temperature * bulk.density.to_reduced().ln();
+            Ok((profile, mu))
+        };
     let p = 5.0 * BAR;
 
     let plain = pore
@@ -462,7 +556,7 @@ fn test_region_mean_field() -> Result<(), Box<dyn Error>> {
             PoreSpecification::ChemicalPotential,
         )?
         .solve(None)?;
-    let (zero, _) = solve(p, [[0.0, 0.0], [0.0, 0.0]])?;
+    let (zero, _) = solve(p, [[0.0, 0.0], [0.0, 0.0]], None)?;
     assert_relative_eq!(
         zero.profile.total_moles(),
         plain.profile.total_moles(),
@@ -475,11 +569,77 @@ fn test_region_mean_field() -> Result<(), Box<dyn Error>> {
     );
 
     let coupling = [[-2.0, 0.5], [0.5, -1.0]];
-    let (profile, _) = solve(p, coupling)?;
-    let (profile_m, mu_m) = solve(p * (1.0 - 1e-4), coupling)?;
-    let (profile_p, mu_p) = solve(p * (1.0 + 1e-4), coupling)?;
-    let dn = -(profile_p.grand_potential.unwrap() - profile_m.grand_potential.unwrap()) / (mu_p - mu_m);
+    let (mut profile, _) = solve(p, coupling, None)?;
+    let picard = DFTSolver::new(None).picard_iteration(None, Some(5000), Some(1e-11), Some(0.15));
+    let anderson = DFTSolver::new(None).anderson_mixing(None, Some(1000), Some(1e-11), None, None);
+    for solver in [picard, anderson] {
+        let (other, _) = solve(p, coupling, Some(&solver))?;
+        assert_relative_eq!(
+            other.profile.total_moles(),
+            profile.profile.total_moles(),
+            max_relative = 1e-8
+        );
+    }
+    let (profile_m, mu_m) = solve(p * (1.0 - 1e-4), coupling, None)?;
+    let (profile_p, mu_p) = solve(p * (1.0 + 1e-4), coupling, None)?;
+    let dn =
+        -(profile_p.grand_potential.unwrap() - profile_m.grand_potential.unwrap()) / (mu_p - mu_m);
     assert_relative_eq!(dn, profile.profile.total_moles(), max_relative = 1e-6);
+    let dn_dmu =
+        (profile_p.profile.total_moles() - profile_m.profile.total_moles()) / (mu_p - mu_m);
+    assert_relative_eq!(
+        profile.profile.dn_dmu()?.get(0),
+        dn_dmu,
+        max_relative = 1e-5
+    );
     assert!(profile.profile.total_moles() > plain.profile.total_moles());
+    Ok(())
+}
+
+#[test]
+fn test_region_mean_field_errors() -> Result<(), Box<dyn Error>> {
+    let e = |w: [[f64; 2]; 2]| Energy::from_reduced(arr2(&w));
+    let regions = Array1::from_vec(vec![0, 1, -1]);
+    assert!(
+        RegionMeanField::new(regions.clone(), Energy::from_reduced(arr2(&[[1.0, 0.0]]))).is_err()
+    );
+    assert!(RegionMeanField::new(regions.clone(), e([[1.0, 0.5], [0.4, 1.0]])).is_err());
+    assert!(RegionMeanField::new(regions.clone(), e([[f64::NAN, 0.0], [0.0, 1.0]])).is_err());
+    assert!(
+        RegionMeanField::new(Array1::from_vec(vec![0, 2]), e([[1.0, 0.0], [0.0, 1.0]])).is_err()
+    );
+    let temperature = 200.0 * KELVIN;
+    for (comp, n_grid) in [("methane", 64), ("propane", 64)] {
+        let func = &PcSaftFunctional::new(parameters(comp)?);
+        let bulk = State::new_npt(&func, temperature, 1.0 * BAR, (), None)?;
+        let pore = Pore1D::new(
+            &func,
+            Geometry::Cartesian,
+            20.0 * ANGSTROM,
+            ExternalPotential::HardWall { sigma_ss: 1.0 },
+            Some(n_grid),
+        );
+        let profile = || {
+            PoreProfile::new(
+                pore.grid.clone(),
+                &bulk,
+                &pore.external_potential,
+                None,
+                PoreSpecification::ChemicalPotential,
+            )
+        };
+        // regions with the wrong shape
+        let mf = RegionMeanField::new(
+            Array1::zeros(n_grid + 1),
+            Energy::from_reduced(arr2(&[[1.0]])),
+        )?;
+        assert!(profile().with_mean_field(Some(&mf)).is_err());
+        // m != 1
+        let mf = RegionMeanField::new(Array1::zeros(n_grid), Energy::from_reduced(arr2(&[[1.0]])))?;
+        assert_eq!(
+            profile().with_mean_field(Some(&mf)).is_err(),
+            comp == "propane"
+        );
+    }
     Ok(())
 }

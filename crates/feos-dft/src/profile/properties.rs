@@ -229,7 +229,8 @@ where
         let density = self.density.to_reduced();
         let helmholtz_energy_density =
             self.helmholtz_energy_density(temperature_dual, contributions)?;
-        let mut internal_energy_density = helmholtz_energy_density.mapv(|f| f.re - f.eps * temperature)
+        let mut internal_energy_density = helmholtz_energy_density
+            .mapv(|f| f.re - f.eps * temperature)
             + (&self.external_potential * &density).sum_axis(Axis(0)) * temperature;
         if let Some(mean_field) = &self.mean_field {
             let rho_tot = density.sum_axis(Axis(0));

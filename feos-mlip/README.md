@@ -8,6 +8,11 @@ feos (`Grid.periodical_3d`, `PoreProfile`, `Adsorption`). It uses only the publi
 pip install -e feos-mlip              # plus the extra of the MLIP used: [mace] or [nequip]
 ```
 
+`feos.RegionMeanField` and the `mean_field` arguments (used by `basins.BasinPairField.mean_field` and accepted by
+`MLIPPore3D.initialize`, `adaptive_isotherm`, `canonical_isotherm`) exist only in this fork of feos (branch
+`mlip-cdft`); everything else works with feos >= 0.11. Tests: `pytest feos-mlip/tests` (skipped without a CUDA GPU
+and the uMOF models).
+
 ## Model
 
 Standard PC-SAFT cDFT for MOFs uses a Lennard-Jones sum over framework atoms (UFF/DREIDING, Lorentz–Berthelot,

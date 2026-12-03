@@ -1,6 +1,6 @@
 use crate::association::MassAction;
 use crate::convolver::Convolver;
-use crate::functional::HelmholtzEnergyFunctional;
+use crate::functional::{HelmholtzEnergyFunctional, MoleculeShape};
 use crate::geometry::Grid;
 use crate::solver::{DFTSolver, DFTSolverLog};
 use feos_core::{FeosError, FeosResult, ReferenceSystem, State};
@@ -13,8 +13,8 @@ use std::sync::Arc;
 
 mod mean_field;
 mod properties;
-pub use mean_field::RegionMeanField;
 pub(crate) use mean_field::ReducedRegionMeanField;
+pub use mean_field::RegionMeanField;
 
 pub(crate) const MAX_POTENTIAL: f64 = 50.0;
 
@@ -260,13 +260,37 @@ where
     /// Add the [RegionMeanField] `mean_field` to the Euler-Lagrange equation and the grand
     /// potential (only for molecules with one segment).
     pub fn set_mean_field(&mut self, mean_field: &RegionMeanField<D>) -> FeosResult<()> {
-        if self.functional.m().iter().any(|&m| m != 1.0) {
+        let one_segment = match self.functional.molecule_shape() {
+            MoleculeShape::Spherical(_) => true,
+            MoleculeShape::NonSpherical(m) => m.iter().all(|&m| m == 1.0),
+            MoleculeShape::Heterosegmented(_) => false,
+        };
+        if !one_segment {
             return Err(FeosError::Error(
-                "RegionMeanField is only implemented for molecules with one segment (m = 1).".into(),
+                "RegionMeanField is only implemented for molecules with one segment (m = 1)."
+                    .into(),
             ));
         }
         self.mean_field = Some(mean_field.reduce(&self.grid, self.temperature)?);
         Ok(())
+    }
+
+    /// Return the number of molecules $N_k$ in every region of the [RegionMeanField] (all
+    /// components), or `None` without mean field.
+    pub fn region_moles(&self) -> Option<Moles<Array1<f64>>> {
+        let mean_field = self.mean_field.as_ref()?;
+        let density = self.density.to_reduced().sum_axis(Axis_nd(0));
+        Some(Moles::from_reduced(mean_field.moles(density.view())))
+    }
+
+    /// Return the potential $v_k=\sum_lW_{kl}N_l$ of every region of the [RegionMeanField], or
+    /// `None` without mean field.
+    pub fn region_potential(&self) -> Option<Energy<Array1<f64>>> {
+        let mean_field = self.mean_field.as_ref()?;
+        let density = self.density.to_reduced().sum_axis(Axis_nd(0));
+        let t = self.temperature.to_reduced();
+        let v = mean_field.region_potential(density.view(), 1.0);
+        Some(Energy::from_reduced(Array1::from(v) * t))
     }
 
     /// Return the external potential in SI units.

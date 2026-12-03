@@ -7,7 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 ### Added
 - Added `RegionMeanField`, a mean-field interaction $\frac{1}{2}\sum_{kl}W_{kl}N_kN_l$ between the molecules in disjoint regions of the grid, in the Euler-Lagrange equation and the grand potential; optional argument `mean_field` of `PoreProfile` and of the `Adsorption` isotherms and phase equilibrium.
+- Added `region_moles` and `region_potential` to DFT profiles to access the number of molecules and the mean-field potential of every region.
 - Added `feos-mlip`, a Python package with external potentials from machine-learned interatomic potentials for cDFT in periodic frameworks.
+
+### Changed
+- `Adsorption::adsorption_isotherm`, `desorption_isotherm`, `equilibrium_isotherm` and `phase_equilibrium` (Rust) take the additional argument `mean_field: Option<&RegionMeanField<D>>` before `composition` (breaking). The Python methods have the optional keyword argument `mean_field` (last).
 
 ## [0.11.0](https://github.com/feos-org/feos/releases/tag/v0.11.0) - 2026-11-18
 ### Added

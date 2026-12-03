@@ -30,7 +30,8 @@ macro_rules! impl_profile {
                 log: bool,
                 py: Python<'py>,
             ) -> PyResult<(Bound<'py, PyArrayDyn<f64>>, f64)> {
-                let (res_rho, res_norm) = self.0.profile.residual(log).map_err(PyFeosError::from)?;
+                let (res_rho, res_norm) =
+                    self.0.profile.residual(log).map_err(PyFeosError::from)?;
                 Ok((res_rho.view().into_dyn().to_pyarray(py), res_norm))
             }
 
@@ -49,15 +50,20 @@ macro_rules! impl_profile {
             /// $struct
             ///
             #[pyo3(signature = (solver=None, debug=false))]
-            fn solve(slf: Bound<'_, Self>, solver: Option<PyDFTSolver>, debug: bool) -> PyResult<Bound<'_, Self>> {
+            fn solve(
+                slf: Bound<'_, Self>,
+                solver: Option<PyDFTSolver>,
+                debug: bool,
+            ) -> PyResult<Bound<'_, Self>> {
                 slf.borrow_mut()
                     .0
-                    .solve_inplace(solver.map(|s| s.0).as_ref(), debug).map_err(PyFeosError::from)?;
+                    .solve_inplace(solver.map(|s| s.0).as_ref(), debug)
+                    .map_err(PyFeosError::from)?;
                 Ok(slf)
             }
 
             #[getter]
-            fn get_axes(&self) -> Vec<Length<Array1<f64>>>{
+            fn get_axes(&self) -> Vec<Length<Array1<f64>>> {
                 self.0.profile.axes()
             }
 
@@ -87,13 +93,34 @@ macro_rules! impl_profile {
             }
 
             #[getter]
-            fn get_non_bonded_fractions<'py>(&self, py: Python<'py>) -> Bound<'py, PyArrayDyn<f64>> {
-                self.0.profile.non_bonded_fractions.view().into_dyn().to_pyarray(py)
+            fn get_non_bonded_fractions<'py>(
+                &self,
+                py: Python<'py>,
+            ) -> Bound<'py, PyArrayDyn<f64>> {
+                self.0
+                    .profile
+                    .non_bonded_fractions
+                    .view()
+                    .into_dyn()
+                    .to_pyarray(py)
             }
 
             #[getter]
             fn get_moles(&self) -> Moles<DVector<f64>> {
                 self.0.profile.moles()
+            }
+
+            /// Number of molecules in every region of the RegionMeanField (None without mean field).
+            #[getter]
+            fn get_region_moles(&self) -> Option<Moles<Array1<f64>>> {
+                self.0.profile.region_moles()
+            }
+
+            /// Potential v_k = sum_l W_kl N_l of every region of the RegionMeanField (None without
+            /// mean field).
+            #[getter]
+            fn get_region_potential(&self) -> Option<Energy<Array1<f64>>> {
+                self.0.profile.region_potential()
             }
 
             #[getter]
@@ -116,8 +143,14 @@ macro_rules! impl_profile {
                 &self,
                 py: Python<'py>,
             ) -> PyResult<Vec<Bound<'py, PyArrayDyn<f64>>>> {
-                let n = self.0.profile.weighted_densities().map_err(PyFeosError::from)?;
-                Ok(n.into_iter().map(|n| n.view().into_dyn().to_pyarray(py)).collect())
+                let n = self
+                    .0
+                    .profile
+                    .weighted_densities()
+                    .map_err(PyFeosError::from)?;
+                Ok(n.into_iter()
+                    .map(|n| n.view().into_dyn().to_pyarray(py))
+                    .collect())
             }
 
             #[getter]
@@ -125,7 +158,15 @@ macro_rules! impl_profile {
                 &self,
                 py: Python<'py>,
             ) -> PyResult<Bound<'py, PyArrayDyn<f64>>> {
-                Ok(self.0.profile.functional_derivative().map_err(PyFeosError::from)?.1.view().into_dyn().to_pyarray(py))
+                Ok(self
+                    .0
+                    .profile
+                    .functional_derivative()
+                    .map_err(PyFeosError::from)?
+                    .1
+                    .view()
+                    .into_dyn()
+                    .to_pyarray(py))
             }
 
             /// Calculate the entropy density of the inhomogeneous system.
@@ -144,7 +185,12 @@ macro_rules! impl_profile {
                 &mut self,
                 contributions: PyContributions,
             ) -> PyResult<<Entropy<ArrayD<f64>> as std::ops::Div<Volume>>::Output> {
-                Ok(self.0.profile.entropy_density(contributions.into()).map_err(PyFeosError::from)?.into_dyn())
+                Ok(self
+                    .0
+                    .profile
+                    .entropy_density(contributions.into())
+                    .map_err(PyFeosError::from)?
+                    .into_dyn())
             }
 
             /// Calculate the entropy of the inhomogeneous system.
@@ -159,11 +205,12 @@ macro_rules! impl_profile {
             /// -------
             /// SINumber
             #[pyo3(signature = (contributions=PyContributions::Total))]
-            fn entropy(
-                &mut self,
-                contributions: PyContributions,
-            ) -> PyResult<Entropy> {
-                Ok(self.0.profile.entropy(contributions.into()).map_err(PyFeosError::from)?)
+            fn entropy(&mut self, contributions: PyContributions) -> PyResult<Entropy> {
+                Ok(self
+                    .0
+                    .profile
+                    .entropy(contributions.into())
+                    .map_err(PyFeosError::from)?)
             }
 
             /// Calculate the internal energy of the inhomogeneous system.
@@ -178,25 +225,40 @@ macro_rules! impl_profile {
             /// -------
             /// SINumber
             #[pyo3(signature = (contributions=PyContributions::Total))]
-            fn internal_energy(
-                &mut self,
-                contributions: PyContributions,
-            ) -> PyResult<Energy> {
-                Ok(self.0.profile.internal_energy(contributions.into()).map_err(PyFeosError::from)?)
+            fn internal_energy(&mut self, contributions: PyContributions) -> PyResult<Energy> {
+                Ok(self
+                    .0
+                    .profile
+                    .internal_energy(contributions.into())
+                    .map_err(PyFeosError::from)?)
             }
 
             #[getter]
             fn get_grand_potential_density(&self) -> PyResult<Pressure<ArrayD<f64>>> {
-                Ok(self.0.profile.grand_potential_density().map_err(PyFeosError::from)?.into_dyn())
+                Ok(self
+                    .0
+                    .profile
+                    .grand_potential_density()
+                    .map_err(PyFeosError::from)?
+                    .into_dyn())
             }
 
             #[getter]
-            fn get_drho_dmu(&mut self) -> PyResult<<Density<ArrayD<f64>> as std::ops::Div<MolarEnergy>>::Output> {
-                Ok(self.0.profile.drho_dmu().map_err(PyFeosError::from)?.into_dyn())
+            fn get_drho_dmu(
+                &mut self,
+            ) -> PyResult<<Density<ArrayD<f64>> as std::ops::Div<MolarEnergy>>::Output> {
+                Ok(self
+                    .0
+                    .profile
+                    .drho_dmu()
+                    .map_err(PyFeosError::from)?
+                    .into_dyn())
             }
 
             #[getter]
-            fn get_dn_dmu(&mut self) -> PyResult<<Moles<DMatrix<f64>> as std::ops::Div<MolarEnergy>>::Output> {
+            fn get_dn_dmu(
+                &mut self,
+            ) -> PyResult<<Moles<DMatrix<f64>> as std::ops::Div<MolarEnergy>>::Output> {
                 Ok(self.0.profile.dn_dmu().map_err(PyFeosError::from)?)
             }
 
@@ -211,8 +273,16 @@ macro_rules! impl_profile {
             /// Returns
             /// -------
             /// SIArray
-            fn drho_dp(&mut self, bulk: &PyState) -> PyResult<<Density<ArrayD<f64>> as std::ops::Div<Pressure>>::Output> {
-                Ok(self.0.profile.drho_dp(&bulk.0).map_err(PyFeosError::from)?.into_dyn())
+            fn drho_dp(
+                &mut self,
+                bulk: &PyState,
+            ) -> PyResult<<Density<ArrayD<f64>> as std::ops::Div<Pressure>>::Output> {
+                Ok(self
+                    .0
+                    .profile
+                    .drho_dp(&bulk.0)
+                    .map_err(PyFeosError::from)?
+                    .into_dyn())
             }
 
             /// Calculate the partial derivatives of the number of moles w.r.t. the bulk pressure
@@ -226,7 +296,10 @@ macro_rules! impl_profile {
             /// Returns
             /// -------
             /// SIArray1
-            fn dn_dp(&mut self, bulk: &PyState) -> PyResult<<Moles<DVector<f64>> as std::ops::Div<Pressure>>::Output> {
+            fn dn_dp(
+                &mut self,
+                bulk: &PyState,
+            ) -> PyResult<<Moles<DVector<f64>> as std::ops::Div<Pressure>>::Output> {
                 Ok(self.0.profile.dn_dp(&bulk.0).map_err(PyFeosError::from)?)
             }
 
@@ -241,8 +314,16 @@ macro_rules! impl_profile {
             /// Returns
             /// -------
             /// SIArray
-            fn drho_dt_p(&mut self, bulk: &PyState) -> PyResult<<Density<ArrayD<f64>> as std::ops::Div<Temperature>>::Output> {
-                Ok(self.0.profile.drho_dt_p(&bulk.0).map_err(PyFeosError::from)?.into_dyn())
+            fn drho_dt_p(
+                &mut self,
+                bulk: &PyState,
+            ) -> PyResult<<Density<ArrayD<f64>> as std::ops::Div<Temperature>>::Output> {
+                Ok(self
+                    .0
+                    .profile
+                    .drho_dt_p(&bulk.0)
+                    .map_err(PyFeosError::from)?
+                    .into_dyn())
             }
 
             /// Calculate the partial derivatives of the number of moles w.r.t. the temperature
@@ -256,18 +337,35 @@ macro_rules! impl_profile {
             /// Returns
             /// -------
             /// SIArray1
-            fn dn_dt_p(&mut self, bulk: &PyState) -> PyResult<<Moles<DVector<f64>> as std::ops::Div<Temperature>>::Output> {
+            fn dn_dt_p(
+                &mut self,
+                bulk: &PyState,
+            ) -> PyResult<<Moles<DVector<f64>> as std::ops::Div<Temperature>>::Output> {
                 Ok(self.0.profile.dn_dt_p(&bulk.0).map_err(PyFeosError::from)?)
             }
 
             #[getter]
-            fn get_drho_dn(&mut self) -> PyResult<<Density<ArrayD<f64>> as std::ops::Div<Moles>>::Output> {
-                Ok(self.0.profile.drho_dn().map_err(PyFeosError::from)?.into_dyn())
+            fn get_drho_dn(
+                &mut self,
+            ) -> PyResult<<Density<ArrayD<f64>> as std::ops::Div<Moles>>::Output> {
+                Ok(self
+                    .0
+                    .profile
+                    .drho_dn()
+                    .map_err(PyFeosError::from)?
+                    .into_dyn())
             }
 
             #[getter]
-            fn get_drho_dt_n(&mut self) -> PyResult<<Density<ArrayD<f64>> as std::ops::Div<Temperature>>::Output> {
-                Ok(self.0.profile.drho_dt_n().map_err(PyFeosError::from)?.into_dyn())
+            fn get_drho_dt_n(
+                &mut self,
+            ) -> PyResult<<Density<ArrayD<f64>> as std::ops::Div<Temperature>>::Output> {
+                Ok(self
+                    .0
+                    .profile
+                    .drho_dt_n()
+                    .map_err(PyFeosError::from)?
+                    .into_dyn())
             }
         }
     };

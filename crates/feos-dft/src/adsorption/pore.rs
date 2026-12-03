@@ -155,6 +155,8 @@ where
     }
 
     /// Add a [RegionMeanField] (if `mean_field` is `Some`) to the profile.
+    /// Add a [RegionMeanField] to the profile (no change for `None`). Fails for molecules with
+    /// more than one segment and for regions that do not match the shape of the grid.
     pub fn with_mean_field(mut self, mean_field: Option<&RegionMeanField<D>>) -> FeosResult<Self> {
         if let Some(mean_field) = mean_field {
             self.profile.set_mean_field(mean_field)?;

@@ -184,6 +184,9 @@ class BasinPairField:
         on the MLIP grid, -1 = inaccessible): fine points k*c .. k*c+k-1 lie in coarse cell c."""
         import feos
         import si_units as si
+        if not hasattr(feos, "RegionMeanField"):
+            raise ImportError("feos.RegionMeanField is not available: it exists only in the feos fork with "
+                              "RegionMeanField (branch mlip-cdft)")
         label = label_coarse
         for ax, n in enumerate(n_grid):
             if n % label.shape[ax]:

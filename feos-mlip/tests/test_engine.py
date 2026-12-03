@@ -1,18 +1,29 @@
-"""Check InsertionEngine (batched, energy-only, GPU edges) against the plain ASE MACE calculator."""
+"""Check InsertionEngine (batched, energy-only, GPU edges) against the plain ASE MACE calculator (pytest).
+Needs a CUDA GPU, the uMOF MACE models and the uMOF benchmark helper mace_calc_helper; paths from the environment
+variables FEOS_MLIP_MODELS, FEOS_MLIP_CIFS, FEOS_MLIP_HELPER (defaults: the locations of the original study). Skipped
+when any of them is missing."""
+import os
 import sys
 import time
+from pathlib import Path
 
 import numpy as np
-import torch
+import pytest
 from ase import Atoms
 from ase.io import read
 
-sys.path.insert(0, "/local/home/dvoderhol/uMOF/umof_benchmark/scripts")
+MODELS = os.environ.get("FEOS_MLIP_MODELS", "/local/home/dvoderhol/umof_lammps/models")
+CIFS = os.environ.get("FEOS_MLIP_CIFS", "/local/home/dvoderhol/umof_lammps/relaxed_cifs")
+HELPER = os.environ.get("FEOS_MLIP_HELPER", "/local/home/dvoderhol/uMOF/umof_benchmark/scripts")
+torch = pytest.importorskip("torch")
+if not torch.cuda.is_available():
+    pytest.skip("InsertionEngine test needs a CUDA GPU", allow_module_level=True)
+if not (Path(MODELS).is_dir() and Path(CIFS).is_dir() and Path(HELPER).is_dir()):
+    pytest.skip("uMOF models / structures / mace_calc_helper not found", allow_module_level=True)
+sys.path.insert(0, HELPER)
 from feos_mlip.engine import InsertionEngine  # noqa: E402
 from mace_calc_helper import make_calc, prep_atoms_for_polar  # noqa: E402
 
-MODELS = "/local/home/dvoderhol/umof_lammps/models"
-CIFS = "/local/home/dvoderhol/umof_lammps/relaxed_cifs"
 d = 1.0887 / np.sqrt(3)
 CH4 = Atoms("CH4", positions=[[0, 0, 0], [d, d, d], [-d, -d, d], [-d, d, -d], [d, -d, -d]])
 rng = np.random.default_rng(3)
@@ -35,7 +46,8 @@ def random_configs(host, n, rmin=2.2):
     return np.array(out)
 
 
-for name in ["uMOF-MH", "uMOF-POLAR"]:
+@pytest.mark.parametrize("name", ["uMOF-MH", "uMOF-POLAR"])
+def test_insertion_engine(name):
     host = read(f"{CIFS}/MgMOF74_prim_{name}.cif").repeat((2, 1, 1))
     cfgs = random_configs(host, 32)
     # reference: plain ASE calculator, float64, e3nn, full periodic system

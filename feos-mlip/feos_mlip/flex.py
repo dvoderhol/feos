@@ -460,7 +460,11 @@ class FlexibleMLIPPore3D:
 
         Outer loop: V_eff(ubar) -> feos profile -> rho -> F_k -> ubar_new = H+ (F_tot - F_k); damped Picard
         on ubar (`mixing`), until max|ubar_new - ubar| < tol_u (A). Returns dict(profile, ubar, history,
-        u_mean (mean framework displacement, A), F_k)."""
+        u_mean (mean framework displacement, A), F_k).
+
+        The basin field enters through V_ext in an outer loop, so the solved profile is self-consistent, but its grand
+        potential and its temperature derivatives (enthalpy of adsorption) do not contain the mean-field term
+        (-F_mf) and the coupling is absent from feos' derivatives of the profile; use them only with this in mind."""
         import feos
         solver = solver or feos.DFTSolver().newton(max_iter=100)
         fv = self.fv
