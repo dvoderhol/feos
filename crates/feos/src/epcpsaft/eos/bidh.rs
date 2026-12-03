@@ -3,7 +3,7 @@
 //! a / (kT V) = a_DH(ρ, d^DH, λ_B) + Σ_i ρ_i (ln X_i - X_i / 2 + 1/2),
 //!
 //! with the Debye-Hückel term of all ions (paired or not; [debye_hueckel]) with the Debye-Hückel diameters d^DH_i
-//! (the hard-sphere diameters d_i plus the shift `dh_delta` of the model options) and the pairing of one site per ion
+//! (the hard-sphere diameters d_i plus the shift `dh_delta_cation` or `dh_delta_anion` of the model options) and the pairing of one site per ion
 //! ([non_paired_fractions]) with the association strength of a cation i and an anion j (evaluated as ln Δ_ij)
 //!
 //! Δ_ij = exp(f_ij) K_ij g_ij y_ij,
@@ -391,7 +391,7 @@ mod tests {
         );
     }
 
-    /// Exact derivatives with respect to a common shift δ of the Debye-Hückel diameters (parameter `dh_delta`) from
+    /// Exact derivatives with respect to a common shift δ of all Debye-Hückel diameters from
     /// dual numbers equal central differences, with the dipole term.
     #[test]
     fn derivative_dh_shift() {

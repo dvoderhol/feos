@@ -272,8 +272,8 @@ pub struct EPcpSaftPars<D = f64> {
     pub permittivity: Option<[DVector<D>; 3]>,
     /// correction of the Born diameter of all cations and all anions in Angstrom
     pub born_delta: [D; 2],
-    /// correction of the ion diameter in the Debye-Hückel term (all ions) in Angstrom
-    pub dh_delta: D,
+    /// correction of the diameter of all cations and all anions in the Debye-Hückel term in Angstrom
+    pub dh_delta: [D; 2],
     /// binding distance factor θ of the contact-shell association constant (BiDH, BiMSA)
     pub shell_factor: D,
     /// coefficients c_k of the additive permittivity offset Σ_k c_k τ^k, τ = (T/K - 298.15)/100
@@ -381,7 +381,7 @@ impl EPcpSaftPars {
             ion_pairing,
             permittivity,
             [0.0, 0.0],
-            0.0,
+            [0.0, 0.0],
             1.0,
             Self {
                 m: DVector::zeros(0),
@@ -393,7 +393,7 @@ impl EPcpSaftPars {
                 ion_pairing: DMatrix::zeros(0, 0),
                 permittivity: None,
                 born_delta: [0.0; 2],
-                dh_delta: 0.0,
+                dh_delta: [0.0; 2],
                 shell_factor: 0.0,
                 permittivity_offset: [0.0; 12],
                 permittivity_offset_density: [0.0; 12],
@@ -432,7 +432,7 @@ impl<D: DualNum<Primitive = f64> + Copy> EPcpSaftPars<D> {
         ion_pairing: DMatrix<D>,
         permittivity: Option<[DVector<D>; 3]>,
         born_delta: [D; 2],
-        dh_delta: D,
+        dh_delta: [D; 2],
         shell_factor: D,
         structure: EPcpSaftPars<D0>,
     ) -> Self {
@@ -515,7 +515,7 @@ impl<D: DualNum<Primitive = f64> + Copy> EPcpSaftPars<D> {
             self.ion_pairing.map(&f),
             self.permittivity.as_ref().map(|p| p.each_ref().map(v)),
             self.born_delta.map(&f),
-            f(self.dh_delta),
+            self.dh_delta.map(&f),
             f(self.shell_factor),
             self.clone(),
         )

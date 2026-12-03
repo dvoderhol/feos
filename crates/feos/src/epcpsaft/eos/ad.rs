@@ -27,8 +27,10 @@ pub enum EPcpSaftParameter {
     CorrelationIntegralParameter(usize),
     BornDeltaCation,
     BornDeltaAnion,
-    /// correction of the ion diameter in the Debye-Hückel term
-    DhDelta,
+    /// correction of the diameter of all cations in the Debye-Hückel term
+    DhDeltaCation,
+    /// correction of the diameter of all anions in the Debye-Hückel term
+    DhDeltaAnion,
     /// binding distance factor θ of the contact-shell association constant (BiDH, BiMSA)
     IonPairingShell,
     /// logarithm of the factor of the association constant of a cation and an anion (BiDH, BiMSA)
@@ -101,7 +103,8 @@ impl EPcpSaftAD<f64> {
                 | PolarizabilityScaling(i)
                 | CorrelationIntegralParameter(i) => Some(i),
                 KIJ(i, j) | IonPairing(i, j) => Some(i.max(j)),
-                BornDeltaCation | BornDeltaAnion | DhDelta | IonPairingShell => None,
+                BornDeltaCation | BornDeltaAnion | DhDeltaCation | DhDeltaAnion
+                | IonPairingShell => None,
             };
             if component.is_some_and(|i| i >= n) {
                 return error(format!("{parameter:?}: component index out of range"));
@@ -155,7 +158,7 @@ impl EPcpSaftAD<f64> {
                 }
                 BornDeltaCation => seed(&mut p.born_delta[0]),
                 BornDeltaAnion => seed(&mut p.born_delta[1]),
-                DhDelta => {
+                DhDeltaCation | DhDeltaAnion => {
                     if !matches!(
                         variant,
                         EPcpSaftVariants::DebyeHueckel | EPcpSaftVariants::BiDH
@@ -164,7 +167,7 @@ impl EPcpSaftAD<f64> {
                             "{parameter:?}: the Debye-Hückel diameter is used only by the variants DebyeHueckel and BiDH"
                         ));
                     }
-                    seed(&mut p.dh_delta)
+                    seed(&mut p.dh_delta[usize::from(parameter == DhDeltaAnion)])
                 }
                 IonPairingShell | IonPairing(..) if !pairing => {
                     return error(format!(
@@ -438,7 +441,8 @@ mod tests {
             CorrelationIntegralParameter(i) => p.permittivity.as_mut().unwrap()[2][i] += h,
             BornDeltaCation => p.born_delta[0] += h,
             BornDeltaAnion => p.born_delta[1] += h,
-            DhDelta => p.dh_delta += h,
+            DhDeltaCation => p.dh_delta[0] += h,
+            DhDeltaAnion => p.dh_delta[1] += h,
             IonPairingShell => p.shell_factor += h,
             IonPairing(i, j) => {
                 p.ion_pairing[(i, j)] += h;
@@ -620,7 +624,8 @@ mod tests {
         let options = super::super::EPcpSaftOptions {
             born_delta_cation: 0.1,
             born_delta_anion: -0.05,
-            dh_delta: 0.2,
+            dh_delta_cation: 0.2,
+            dh_delta_anion: 0.35,
             epcpsaft_variant,
             msa_packing,
             ..Default::default()
@@ -650,9 +655,10 @@ mod tests {
         // parameters that do not enter the variant are rejected
         let ad = EPcpSaftAD::new(eos.clone());
         if epcpsaft_variant == super::super::EPcpSaftVariants::DebyeHueckel {
-            parameters.push(DhDelta);
+            parameters.extend([DhDeltaCation, DhDeltaAnion]);
         } else {
-            assert!(ad.derivatives([DhDelta]).is_err());
+            assert!(ad.derivatives([DhDeltaCation]).is_err());
+            assert!(ad.derivatives([DhDeltaAnion]).is_err());
         }
         assert!(ad.derivatives([IonPairing(1, 2)]).is_err());
         assert!(ad.derivatives([IonPairingShell]).is_err());
@@ -700,7 +706,7 @@ mod tests {
             Sigma(_) => 3.0,
             EpsilonK(_) => 200.0,
             DipoleScaling(_) => 5.0,
-            BornDeltaCation | BornDeltaAnion | DhDelta => 10.0,
+            BornDeltaCation | BornDeltaAnion | DhDeltaCation | DhDeltaAnion => 10.0,
             _ => 1.0,
         };
         for (k, &parameter) in parameters.iter().enumerate() {
@@ -770,7 +776,8 @@ mod tests {
                 CorrelationIntegralParameter(i) => p.permittivity.as_mut().unwrap()[2][i] += h,
                 BornDeltaCation => p.born_delta[0] += h,
                 BornDeltaAnion => p.born_delta[1] += h,
-                DhDelta => p.dh_delta += h,
+                DhDeltaCation => p.dh_delta[0] += h,
+                DhDeltaAnion => p.dh_delta[1] += h,
                 IonPairingShell => p.shell_factor += h,
                 IonPairing(i, j) => {
                     p.ion_pairing[(i, j)] += h;
@@ -912,21 +919,22 @@ mod tests {
                 let shifted = EPcpSaft::with_options(
                     EPcpSaftParameters::new(water_nacl_records(), binary.clone())?,
                     super::super::EPcpSaftOptions {
-                        dh_delta: 0.3,
+                        dh_delta_cation: 0.3,
+                        dh_delta_anion: 0.5,
                         ..options
                     },
                 )?;
                 check_gradient(
                     shifted,
                     state.clone(),
-                    [DhDelta, Sigma(1), IonPairing(1, 2)],
+                    [DhDeltaCation, DhDeltaAnion, Sigma(1), IonPairing(1, 2)],
                 )?;
             } else {
                 let ad = EPcpSaftAD::new(Arc::new(EPcpSaft::with_options(
                     EPcpSaftParameters::new(water_nacl_records(), binary.clone())?,
                     options,
                 )?));
-                assert!(ad.derivatives([DhDelta]).is_err());
+                assert!(ad.derivatives([DhDeltaCation]).is_err());
             }
             let eos = EPcpSaft::with_options(
                 EPcpSaftParameters::new(water_nacl_records(), binary)?,

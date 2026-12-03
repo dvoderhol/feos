@@ -78,9 +78,12 @@ pub struct EPcpSaftOptions {
     pub born_delta_anion: f64,
     /// Base of the ion diameters in the Born term
     pub born_diameter: BornDiameter,
-    /// Correction added to the diameter of all ions in the Debye-Hückel term (variants DebyeHueckel and BiDH; in BiDH
-    /// not in the contact distance of the ion pairs; Angstrom)
-    pub dh_delta: f64,
+    /// Correction added to the diameter of all cations in the Debye-Hückel term (variants DebyeHueckel and BiDH; in
+    /// BiDH not in the contact distance of the ion pairs; Angstrom)
+    pub dh_delta_cation: f64,
+    /// Correction added to the diameter of all anions in the Debye-Hückel term (variants DebyeHueckel and BiDH; in
+    /// BiDH not in the contact distance of the ion pairs; Angstrom)
+    pub dh_delta_anion: f64,
     /// Association constant of the ion pairs (variants BiDH and BiMSA); the value of
     /// [PairingConstant::Shell] is the initial binding distance factor θ (adjustable parameter `shell_factor`)
     pub ion_pairing_constant: PairingConstant,
@@ -108,7 +111,8 @@ impl Default for EPcpSaftOptions {
             born_delta_cation: 0.0,
             born_delta_anion: 0.0,
             born_diameter: BornDiameter::HardSphere,
-            dh_delta: 0.0,
+            dh_delta_cation: 0.0,
+            dh_delta_anion: 0.0,
             ion_pairing_constant: PairingConstant::default(),
             bidh_dipole_factor: 0.25,
             permittivity_offset: [0.0; 12],
@@ -151,7 +155,7 @@ impl EPcpSaft {
         }
         let mut params = EPcpSaftPars::new(&parameters)?;
         params.born_delta = [options.born_delta_cation, options.born_delta_anion];
-        params.dh_delta = options.dh_delta;
+        params.dh_delta = [options.dh_delta_cation, options.dh_delta_anion];
         if let PairingConstant::Shell(theta) = options.ion_pairing_constant {
             params.shell_factor = theta;
         }
@@ -370,11 +374,16 @@ impl<D: DualNum<Primitive = f64> + Copy> EPcpSaftPars<D> {
         zeta
     }
 
-    /// Debye-Hückel diameter: hard-sphere diameter plus dh_delta (all ions; variants DebyeHueckel and BiDH).
+    /// Debye-Hückel diameter: hard-sphere diameter plus `dh_delta[0]` (cations) or `dh_delta[1]` (anions; variants
+    /// DebyeHueckel and BiDH).
     pub fn dh_diameter(&self, temperature: D) -> DVector<D> {
         let mut d = self.diameter(temperature);
         for &i in &self.ionic_comp {
-            d[i] += self.dh_delta;
+            d[i] += if self.z[i] > 0.0 {
+                self.dh_delta[0]
+            } else {
+                self.dh_delta[1]
+            };
         }
         d
     }
@@ -1129,6 +1138,27 @@ mod tests_electrolyte {
         assert!(new(0).is_ok());
         assert!(new(1).is_err());
         assert!(new(3).is_err());
+    }
+
+    /// The Debye-Hückel diameter is the hard-sphere diameter plus `dh_delta_cation` (cations) or
+    /// `dh_delta_anion` (anions); the solvent diameter is not shifted.
+    #[test]
+    fn dh_diameter_shifts() -> FeosResult<()> {
+        let options = EPcpSaftOptions {
+            dh_delta_cation: 0.3,
+            dh_delta_anion: 0.5,
+            ..Default::default()
+        };
+        let eos = EPcpSaft::with_options(water_nacl_parameters(), options)?;
+        let d = eos.params.diameter(298.15);
+        let d_dh = eos.params.dh_diameter(298.15);
+        assert!(eos.params.z[1] * eos.params.z[2] < 0.0);
+        assert_eq!(d_dh[0], d[0]);
+        for i in 1..3 {
+            let delta = if eos.params.z[i] > 0.0 { 0.3 } else { 0.5 };
+            assert_relative_eq!(d_dh[i], d[i] + delta, max_relative = 1e-14);
+        }
+        Ok(())
     }
 
     /// A subset keeps the component that scales the permittivity offset (with its new index);
