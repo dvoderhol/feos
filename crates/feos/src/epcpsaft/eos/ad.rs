@@ -1,6 +1,6 @@
 //! ePCP-SAFT with model parameters as dual numbers (derivatives with respect to model parameters).
-use super::{EPcpSaft, EPcpSaftVariants};
-use crate::epcpsaft::parameters::EPcpSaftPars;
+use super::{ElectrolytePcpSaft, ElectrolytePcpSaftVariants};
+use crate::epcpsaft::parameters::ElectrolytePcpSaftPars;
 use feos_core::ad::{ElectrolyteProperties, ReactionEquilibrium};
 use feos_core::{FeosError, FeosResult, Residual, StateHD};
 use nalgebra::{Const, DVector, Dyn, U1};
@@ -15,7 +15,7 @@ use std::sync::Arc;
 /// parameters are either combined from pure-component values or given in binary records,
 /// which cannot be distinguished after the parameters are built.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum EPcpSaftParameter {
+pub enum ElectrolytePcpSaftParameter {
     M(usize),
     Sigma(usize),
     EpsilonK(usize),
@@ -39,18 +39,18 @@ pub enum EPcpSaftParameter {
 
 /// ePCP-SAFT with all adjustable parameters of the type `D`.
 ///
-/// `EPcpSaftAD<f64>` is identical to [EPcpSaft]; [EPcpSaftAD::derivatives] seeds the
+/// `ElectrolytePcpSaftAD<f64>` is identical to [ElectrolytePcpSaft]; [ElectrolytePcpSaftAD::derivatives] seeds the
 /// derivatives with respect to selected parameters.
 #[derive(Clone)]
-pub struct EPcpSaftAD<D> {
-    model: Arc<EPcpSaft>,
-    pub params: EPcpSaftPars<D>,
+pub struct ElectrolytePcpSaftAD<D> {
+    model: Arc<ElectrolytePcpSaft>,
+    pub params: ElectrolytePcpSaftPars<D>,
     /// hard-chain term evaluated (m != 1 for any component, or derivatives with respect to m)
     hard_chain: bool,
 }
 
-impl EPcpSaftAD<f64> {
-    pub fn new(model: Arc<EPcpSaft>) -> Self {
+impl ElectrolytePcpSaftAD<f64> {
+    pub fn new(model: Arc<ElectrolytePcpSaft>) -> Self {
         let params = model.params.clone();
         let hard_chain = model.hard_chain;
         Self {
@@ -64,8 +64,8 @@ impl EPcpSaftAD<f64> {
     /// corresponds to `parameters[k]`).
     pub fn derivatives<const P: usize>(
         &self,
-        parameters: [EPcpSaftParameter; P],
-    ) -> FeosResult<EPcpSaftAD<DualSVec<f64, P>>> {
+        parameters: [ElectrolytePcpSaftParameter; P],
+    ) -> FeosResult<ElectrolytePcpSaftAD<DualSVec<f64, P>>> {
         self.derivatives_partial(&parameters)
     }
 
@@ -73,9 +73,9 @@ impl EPcpSaftAD<f64> {
     /// corresponds to `parameters[k]`; components `parameters.len()..P` are zero).
     pub fn derivatives_partial<const P: usize>(
         &self,
-        parameters: &[EPcpSaftParameter],
-    ) -> FeosResult<EPcpSaftAD<DualSVec<f64, P>>> {
-        use EPcpSaftParameter::*;
+        parameters: &[ElectrolytePcpSaftParameter],
+    ) -> FeosResult<ElectrolytePcpSaftAD<DualSVec<f64, P>>> {
+        use ElectrolytePcpSaftParameter::*;
         if parameters.len() > P {
             return Err(FeosError::IncompatibleParameters(format!(
                 "{} parameters, but only {P} derivative components",
@@ -87,7 +87,10 @@ impl EPcpSaftAD<f64> {
         let mut p = p0.map(DualSVec::from);
         let error = |msg: String| Err(FeosError::IncompatibleParameters(msg));
         let variant = self.model.options.epcpsaft_variant;
-        let pairing = matches!(variant, EPcpSaftVariants::BiDH | EPcpSaftVariants::BiMSA);
+        let pairing = matches!(
+            variant,
+            ElectrolytePcpSaftVariants::BiDH | ElectrolytePcpSaftVariants::BiMSA
+        );
         check_duplicates(parameters)?;
         for (k, &parameter) in parameters.iter().enumerate() {
             let seed = |x: &mut DualSVec<f64, P>| {
@@ -161,7 +164,7 @@ impl EPcpSaftAD<f64> {
                 DhDeltaCation | DhDeltaAnion => {
                     if !matches!(
                         variant,
-                        EPcpSaftVariants::DebyeHueckel | EPcpSaftVariants::BiDH
+                        ElectrolytePcpSaftVariants::DebyeHueckel | ElectrolytePcpSaftVariants::BiDH
                     ) {
                         return error(format!(
                             "{parameter:?}: the Debye-Hückel diameter is used only by the variants DebyeHueckel and BiDH"
@@ -197,7 +200,7 @@ impl EPcpSaftAD<f64> {
             }
         }
         let hard_chain = self.hard_chain || parameters.iter().any(|p| matches!(p, M(_)));
-        Ok(EPcpSaftAD {
+        Ok(ElectrolytePcpSaftAD {
             model: self.model.clone(),
             params: p.map(|x| x),
             hard_chain,
@@ -205,16 +208,16 @@ impl EPcpSaftAD<f64> {
     }
 }
 
-impl<D: DualNum<Primitive = f64> + Copy> Residual<Dyn, D> for EPcpSaftAD<D> {
+impl<D: DualNum<Primitive = f64> + Copy> Residual<Dyn, D> for ElectrolytePcpSaftAD<D> {
     fn components(&self) -> usize {
         self.params.m.len()
     }
 
-    type Real = EPcpSaftAD<f64>;
-    type Lifted<D2: DualNum<Primitive = f64, Inner = D> + Copy> = EPcpSaftAD<D2>;
+    type Real = ElectrolytePcpSaftAD<f64>;
+    type Lifted<D2: DualNum<Primitive = f64, Inner = D> + Copy> = ElectrolytePcpSaftAD<D2>;
 
     fn re(&self) -> Self::Real {
-        EPcpSaftAD {
+        ElectrolytePcpSaftAD {
             model: self.model.clone(),
             params: self.params.map(|x| x.re()),
             hard_chain: self.hard_chain,
@@ -222,7 +225,7 @@ impl<D: DualNum<Primitive = f64> + Copy> Residual<Dyn, D> for EPcpSaftAD<D> {
     }
 
     fn lift<D2: DualNum<Primitive = f64, Inner = D> + Copy>(&self) -> Self::Lifted<D2> {
-        EPcpSaftAD {
+        ElectrolytePcpSaftAD {
             model: self.model.clone(),
             params: self.params.map(|x| D2::from_inner(&x)),
             hard_chain: self.hard_chain,
@@ -245,10 +248,10 @@ impl<D: DualNum<Primitive = f64> + Copy> Residual<Dyn, D> for EPcpSaftAD<D> {
 pub const ELECTROLYTE_GRADIENT_CHUNK: usize = 8;
 
 /// Error if a parameter is requested more than once (k_ij and k_ji are the same parameter).
-fn check_duplicates(parameters: &[EPcpSaftParameter]) -> FeosResult<()> {
-    use EPcpSaftParameter::{IonPairing, KIJ};
+fn check_duplicates(parameters: &[ElectrolytePcpSaftParameter]) -> FeosResult<()> {
+    use ElectrolytePcpSaftParameter::{IonPairing, KIJ};
     for (k, &parameter) in parameters.iter().enumerate() {
-        let same = |&q: &EPcpSaftParameter| match (q, parameter) {
+        let same = |&q: &ElectrolytePcpSaftParameter| match (q, parameter) {
             (KIJ(a, b), KIJ(c, d)) | (IonPairing(a, b), IonPairing(c, d)) => {
                 (a, b) == (c, d) || (a, b) == (d, c)
             }
@@ -263,10 +266,10 @@ fn check_duplicates(parameters: &[EPcpSaftParameter]) -> FeosResult<()> {
     Ok(())
 }
 
-impl EPcpSaftAD<f64> {
+impl ElectrolytePcpSaftAD<f64> {
     /// Error if the derivatives with respect to `parameters` cannot be calculated (unknown
     /// component, fixed parameter, duplicates; any number of parameters).
-    pub fn check_derivatives(&self, parameters: &[EPcpSaftParameter]) -> FeosResult<()> {
+    pub fn check_derivatives(&self, parameters: &[ElectrolytePcpSaftParameter]) -> FeosResult<()> {
         check_duplicates(parameters)?;
         for chunk in parameters.chunks(ELECTROLYTE_GRADIENT_CHUNK) {
             self.derivatives_partial::<ELECTROLYTE_GRADIENT_CHUNK>(chunk)?;
@@ -303,8 +306,8 @@ pub struct ElectrolyteDerivatives {
 /// conserve charge.
 #[expect(clippy::too_many_arguments)]
 pub fn electrolyte_properties_derivatives(
-    model: &Arc<EPcpSaft>,
-    parameters: &[EPcpSaftParameter],
+    model: &Arc<ElectrolytePcpSaft>,
+    parameters: &[ElectrolytePcpSaftParameter],
     temperature: Temperature,
     pressure: Pressure,
     moles: &Moles<DVector<f64>>,
@@ -335,7 +338,7 @@ pub fn electrolyte_properties_derivatives(
         value: v,
         gradient: DVector::zeros(np),
     };
-    let ad = EPcpSaftAD::new(model.clone());
+    let ad = ElectrolytePcpSaftAD::new(model.clone());
     let mut out: Option<ElectrolyteDerivatives> = None;
     let chunks: Vec<_> = if parameters.is_empty() {
         vec![&parameters[..0]]
@@ -393,10 +396,10 @@ pub fn electrolyte_properties_derivatives(
 
 #[cfg(test)]
 mod tests {
-    use super::EPcpSaftParameter::*;
+    use super::ElectrolytePcpSaftParameter::*;
     use super::*;
     use crate::epcpsaft::parameters::utils::{water_nacl_records, water_sulfuric_acid_records};
-    use crate::epcpsaft::{EPcpSaftBinaryRecord, EPcpSaftParameters};
+    use crate::epcpsaft::{ElectrolytePcpSaftBinaryRecord, ElectrolytePcpSaftParameters};
     use approx::assert_relative_eq;
     use feos_core::parameter::{BinaryRecord, IdentifierOption};
     use feos_core::{DensityInitialization, ReferenceSystem, ResidualDyn, State};
@@ -405,26 +408,33 @@ mod tests {
     use quantity::{BAR, JOULE, KELVIN, METER, MOL, PASCAL, Pressure, Temperature};
 
     /// water, Na+, Cl- with k_ij(water, Na+) = 0.01, k_ij(Na+, Cl-) = 0.02
-    fn water_nacl() -> FeosResult<EPcpSaft> {
+    fn water_nacl() -> FeosResult<ElectrolytePcpSaft> {
         let binary = vec![
-            BinaryRecord::new(0, 1, Some(EPcpSaftBinaryRecord::new(0.01))),
-            BinaryRecord::new(1, 2, Some(EPcpSaftBinaryRecord::new(0.02))),
+            BinaryRecord::new(0, 1, Some(ElectrolytePcpSaftBinaryRecord::new(0.01))),
+            BinaryRecord::new(1, 2, Some(ElectrolytePcpSaftBinaryRecord::new(0.02))),
         ];
-        EPcpSaft::new(EPcpSaftParameters::new(water_nacl_records(), binary)?)
+        ElectrolytePcpSaft::new(ElectrolytePcpSaftParameters::new(
+            water_nacl_records(),
+            binary,
+        )?)
     }
 
-    fn mixture() -> FeosResult<EPcpSaft> {
-        EPcpSaft::new(EPcpSaftParameters::from_json(
+    fn mixture() -> FeosResult<ElectrolytePcpSaft> {
+        ElectrolytePcpSaft::new(ElectrolytePcpSaftParameters::from_json(
             vec!["water", "acetone", "methanol"],
-            "../../parameters/epcpsaft/esper2023.json",
+            "../../parameters/epcpsaft/esper2023_w_permittivity_added.json",
             Some("../../parameters/pcsaft/rehner2023_binary.json"),
             IdentifierOption::Name,
         )?)
     }
 
     /// model with one adjustable parameter changed by `h`
-    fn perturbed(eos: &Arc<EPcpSaft>, parameter: EPcpSaftParameter, h: f64) -> EPcpSaftAD<f64> {
-        let mut ad = EPcpSaftAD::new(eos.clone());
+    fn perturbed(
+        eos: &Arc<ElectrolytePcpSaft>,
+        parameter: ElectrolytePcpSaftParameter,
+        h: f64,
+    ) -> ElectrolytePcpSaftAD<f64> {
+        let mut ad = ElectrolytePcpSaftAD::new(eos.clone());
         let p = &mut ad.params;
         match parameter {
             M(i) => p.m[i] += h,
@@ -467,11 +477,10 @@ mod tests {
         )
     }
 
-    fn sulfuric_acid() -> FeosResult<Arc<EPcpSaft>> {
-        Ok(Arc::new(EPcpSaft::new(EPcpSaftParameters::new(
-            water_sulfuric_acid_records(),
-            vec![],
-        )?)?))
+    fn sulfuric_acid() -> FeosResult<Arc<ElectrolytePcpSaft>> {
+        Ok(Arc::new(ElectrolytePcpSaft::new(
+            ElectrolytePcpSaftParameters::new(water_sulfuric_acid_records(), vec![])?,
+        )?))
     }
 
     /// ln K(T) of Knopf et al. (2003): numerical check of the paper (ln K(273 K) = -3.954) and
@@ -493,7 +502,7 @@ mod tests {
     #[test]
     fn reaction_equilibrium() -> FeosResult<()> {
         let eos = sulfuric_acid()?;
-        let ad = EPcpSaftAD::new(eos.clone());
+        let ad = ElectrolytePcpSaftAD::new(eos.clone());
         let (t, p) = (298.15 * KELVIN, 1e5 * PASCAL);
         let m = 1.0;
         let moles = dvector![1.0 / M_WATER, 2.0 * m, m, 0.0] * MOL;
@@ -555,7 +564,7 @@ mod tests {
             M_WATER,
             &reactions,
         )?);
-        let f64_values = |ad: &EPcpSaftAD<f64>| -> FeosResult<Vec<f64>> {
+        let f64_values = |ad: &ElectrolytePcpSaftAD<f64>| -> FeosResult<Vec<f64>> {
             let e = ElectrolyteProperties::<f64>::with_reactions(
                 ad, t, p, &moles, 0, M_WATER, &reactions,
             )?;
@@ -570,7 +579,7 @@ mod tests {
             v.extend(e.moles.iter());
             Ok(v)
         };
-        let v0 = f64_values(&EPcpSaftAD::new(eos.clone()))?;
+        let v0 = f64_values(&ElectrolytePcpSaftAD::new(eos.clone()))?;
         for (a, b) in d.iter().zip(&v0) {
             assert_relative_eq!(a.value, b, max_relative = 1e-6, epsilon = 1e-9);
         }
@@ -605,7 +614,7 @@ mod tests {
     /// 10 parameters (two chunks) agree with central differences (Debye-Hückel and MSA).
     #[test]
     fn electrolyte_properties_gradient() -> FeosResult<()> {
-        use super::super::EPcpSaftVariants::*;
+        use super::super::ElectrolytePcpSaftVariants::*;
         use super::super::MsaPacking::*;
         for (epcpsaft_variant, msa_packing) in [
             (DebyeHueckel, Ions),
@@ -618,10 +627,10 @@ mod tests {
     }
 
     fn electrolyte_properties_gradient_variant(
-        epcpsaft_variant: super::super::EPcpSaftVariants,
+        epcpsaft_variant: super::super::ElectrolytePcpSaftVariants,
         msa_packing: super::super::MsaPacking,
     ) -> FeosResult<()> {
-        let options = super::super::EPcpSaftOptions {
+        let options = super::super::ElectrolytePcpSaftOptions {
             born_delta_cation: 0.1,
             born_delta_anion: -0.05,
             dh_delta_cation: 0.2,
@@ -631,11 +640,11 @@ mod tests {
             ..Default::default()
         };
         let binary = vec![
-            BinaryRecord::new(0, 1, Some(EPcpSaftBinaryRecord::new(0.01))),
-            BinaryRecord::new(0, 2, Some(EPcpSaftBinaryRecord::new(-0.02))),
+            BinaryRecord::new(0, 1, Some(ElectrolytePcpSaftBinaryRecord::new(0.01))),
+            BinaryRecord::new(0, 2, Some(ElectrolytePcpSaftBinaryRecord::new(-0.02))),
         ];
-        let eos = Arc::new(EPcpSaft::with_options(
-            EPcpSaftParameters::new(water_nacl_records(), binary)?,
+        let eos = Arc::new(ElectrolytePcpSaft::with_options(
+            ElectrolytePcpSaftParameters::new(water_nacl_records(), binary)?,
             options,
         )?);
         let moles = dvector![1.0 / 0.018015268, 1.5, 1.5] * MOL;
@@ -653,8 +662,8 @@ mod tests {
             EpsilonK(1),
         ];
         // parameters that do not enter the variant are rejected
-        let ad = EPcpSaftAD::new(eos.clone());
-        if epcpsaft_variant == super::super::EPcpSaftVariants::DebyeHueckel {
+        let ad = ElectrolytePcpSaftAD::new(eos.clone());
+        if epcpsaft_variant == super::super::ElectrolytePcpSaftVariants::DebyeHueckel {
             parameters.extend([DhDeltaCation, DhDeltaAnion]);
         } else {
             assert!(ad.derivatives([DhDeltaCation]).is_err());
@@ -683,7 +692,7 @@ mod tests {
             &[],
         )?);
         let values: Vec<f64> = d.iter().map(|x| x.value).collect();
-        let f64_values = |ad: &EPcpSaftAD<f64>| -> FeosResult<Vec<f64>> {
+        let f64_values = |ad: &ElectrolytePcpSaftAD<f64>| -> FeosResult<Vec<f64>> {
             let e = ElectrolyteProperties::<f64>::new(ad, t, p, &moles, 0)?;
             let mut v = vec![
                 e.ln_solvent_activity,
@@ -695,7 +704,7 @@ mod tests {
             v.extend(e.ln_gamma.iter());
             Ok(v)
         };
-        let v0 = f64_values(&EPcpSaftAD::new(eos.clone()))?;
+        let v0 = f64_values(&ElectrolytePcpSaftAD::new(eos.clone()))?;
         // the density iteration converges to its tolerance with dual and real numbers alike
         for (a, b) in values.iter().zip(&v0) {
             assert_relative_eq!(a, b, max_relative = 1e-8);
@@ -733,7 +742,7 @@ mod tests {
     /// the whole parameter list is checked (duplicates in different chunks, fixed parameters)
     #[test]
     fn check_derivatives() -> FeosResult<()> {
-        let ad = EPcpSaftAD::new(Arc::new(water_nacl()?));
+        let ad = ElectrolytePcpSaftAD::new(Arc::new(water_nacl()?));
         let mut long = vec![Sigma(1); 1];
         long.extend([
             Sigma(2),
@@ -754,9 +763,9 @@ mod tests {
 
     /// central difference of a / (kT) with respect to one adjustable parameter
     fn finite_difference(
-        eos: &EPcpSaft,
+        eos: &ElectrolytePcpSaft,
         state: &StateHD<f64>,
-        parameter: EPcpSaftParameter,
+        parameter: ElectrolytePcpSaftParameter,
         h: f64,
     ) -> f64 {
         let a = |h: f64| {
@@ -793,12 +802,12 @@ mod tests {
     }
 
     fn check_gradient<const P: usize>(
-        eos: EPcpSaft,
+        eos: ElectrolytePcpSaft,
         state: StateHD<f64>,
-        parameters: [EPcpSaftParameter; P],
+        parameters: [ElectrolytePcpSaftParameter; P],
     ) -> FeosResult<()> {
         let eos = Arc::new(eos);
-        let ad = EPcpSaftAD::new(eos.clone()).derivatives(parameters)?;
+        let ad = ElectrolytePcpSaftAD::new(eos.clone()).derivatives(parameters)?;
         let s = StateHD::new_density(
             DualSVec::from(state.temperature),
             state.partial_density.map(DualSVec::from),
@@ -825,7 +834,7 @@ mod tests {
             let n = eos.components();
             let state = StateHD::new(305.0, 30.0, &DVector::from_fn(n, |i, _| [0.8, 0.1, 0.1][i]));
             let eos = Arc::new(eos);
-            let ad = EPcpSaftAD::new(eos.clone());
+            let ad = ElectrolytePcpSaftAD::new(eos.clone());
             assert_eq!(
                 ad.reduced_helmholtz_energy_density_contributions(&state),
                 (&*eos).reduced_helmholtz_energy_density_contributions(&state)
@@ -841,18 +850,18 @@ mod tests {
             super::super::BornDiameter::Sigma,
         ] {
             let state = StateHD::new(310.0, 25.0, &dvector![0.9, 0.05, 0.05]);
-            let options = super::super::EPcpSaftOptions {
+            let options = super::super::ElectrolytePcpSaftOptions {
                 born_delta_cation: 0.1,
                 born_delta_anion: 0.05,
                 born_diameter,
                 ..Default::default()
             };
             let binary = vec![
-                BinaryRecord::new(0, 1, Some(EPcpSaftBinaryRecord::new(0.01))),
-                BinaryRecord::new(1, 2, Some(EPcpSaftBinaryRecord::new(0.02))),
+                BinaryRecord::new(0, 1, Some(ElectrolytePcpSaftBinaryRecord::new(0.01))),
+                BinaryRecord::new(1, 2, Some(ElectrolytePcpSaftBinaryRecord::new(0.02))),
             ];
-            let eos = EPcpSaft::with_options(
-                EPcpSaftParameters::new(water_nacl_records(), binary)?,
+            let eos = ElectrolytePcpSaft::with_options(
+                ElectrolytePcpSaftParameters::new(water_nacl_records(), binary)?,
                 options,
             )?;
             check_gradient(
@@ -884,7 +893,7 @@ mod tests {
     /// the shift of the Debye-Hückel diameters.
     #[test]
     fn gradient_ion_pairing() -> FeosResult<()> {
-        use super::super::{EPcpSaftVariants::*, PairingConstant::*};
+        use super::super::{ElectrolytePcpSaftVariants::*, PairingConstant::*};
         for (variant, constant, dipole) in [
             (BiDH, Bjerrum, 0.0),
             (BiMSA, Bjerrum, 0.0),
@@ -896,7 +905,7 @@ mod tests {
             (BiMSA, Shell(1.034), 0.0),
         ] {
             let state = StateHD::new(310.0, 25.0, &dvector![0.9, 0.05, 0.05]);
-            let options = super::super::EPcpSaftOptions {
+            let options = super::super::ElectrolytePcpSaftOptions {
                 epcpsaft_variant: variant,
                 ion_pairing_constant: constant,
                 bidh_dipole_factor: dipole,
@@ -904,11 +913,11 @@ mod tests {
                 ..Default::default()
             };
             let binary = vec![
-                BinaryRecord::new(0, 1, Some(EPcpSaftBinaryRecord::new(0.01))),
+                BinaryRecord::new(0, 1, Some(ElectrolytePcpSaftBinaryRecord::new(0.01))),
                 BinaryRecord::new(
                     1,
                     2,
-                    Some(EPcpSaftBinaryRecord {
+                    Some(ElectrolytePcpSaftBinaryRecord {
                         k_ij: 0.02,
                         ion_pairing: 1.5,
                     }),
@@ -916,9 +925,9 @@ mod tests {
             ];
             // shift of the Debye-Hückel diameters: BiDH only (not the contact distance of the pairs)
             if variant == BiDH {
-                let shifted = EPcpSaft::with_options(
-                    EPcpSaftParameters::new(water_nacl_records(), binary.clone())?,
-                    super::super::EPcpSaftOptions {
+                let shifted = ElectrolytePcpSaft::with_options(
+                    ElectrolytePcpSaftParameters::new(water_nacl_records(), binary.clone())?,
+                    super::super::ElectrolytePcpSaftOptions {
                         dh_delta_cation: 0.3,
                         dh_delta_anion: 0.5,
                         ..options
@@ -930,14 +939,14 @@ mod tests {
                     [DhDeltaCation, DhDeltaAnion, Sigma(1), IonPairing(1, 2)],
                 )?;
             } else {
-                let ad = EPcpSaftAD::new(Arc::new(EPcpSaft::with_options(
-                    EPcpSaftParameters::new(water_nacl_records(), binary.clone())?,
+                let ad = ElectrolytePcpSaftAD::new(Arc::new(ElectrolytePcpSaft::with_options(
+                    ElectrolytePcpSaftParameters::new(water_nacl_records(), binary.clone())?,
                     options,
                 )?));
                 assert!(ad.derivatives([DhDeltaCation]).is_err());
             }
-            let eos = EPcpSaft::with_options(
-                EPcpSaftParameters::new(water_nacl_records(), binary)?,
+            let eos = ElectrolytePcpSaft::with_options(
+                ElectrolytePcpSaftParameters::new(water_nacl_records(), binary)?,
                 options,
             )?;
             if matches!(constant, Shell(_)) {
@@ -970,8 +979,8 @@ mod tests {
                     ],
                 )?;
                 // the shell factor is only an adjustable parameter of the contact-shell constant
-                let ad = EPcpSaftAD::new(Arc::new(EPcpSaft::with_options(
-                    EPcpSaftParameters::new(water_nacl_records(), vec![])?,
+                let ad = ElectrolytePcpSaftAD::new(Arc::new(ElectrolytePcpSaft::with_options(
+                    ElectrolytePcpSaftParameters::new(water_nacl_records(), vec![])?,
                     options,
                 )?));
                 assert!(ad.derivatives([IonPairingShell]).is_err());
@@ -1002,7 +1011,7 @@ mod tests {
 
     #[test]
     fn fixed_parameters() -> FeosResult<()> {
-        let ad = EPcpSaftAD::new(Arc::new(water_nacl()?));
+        let ad = ElectrolytePcpSaftAD::new(Arc::new(water_nacl()?));
         assert!(ad.derivatives([KIJ(1, 1)]).is_err());
         assert!(ad.derivatives([Mu(0)]).is_err());
         assert!(ad.derivatives([Sigma(3)]).is_err());
@@ -1021,15 +1030,18 @@ mod tests {
         let binary = vec![BinaryRecord::new(
             0,
             1,
-            Some(EPcpSaftBinaryRecord::new(0.01)),
+            Some(ElectrolytePcpSaftBinaryRecord::new(0.01)),
         )];
-        let eos = EPcpSaft::new(EPcpSaftParameters::new(records.clone(), binary.clone())?)?;
+        let eos = ElectrolytePcpSaft::new(ElectrolytePcpSaftParameters::new(
+            records.clone(),
+            binary.clone(),
+        )?)?;
         assert!(
-            EPcpSaftAD::new(Arc::new(eos))
+            ElectrolytePcpSaftAD::new(Arc::new(eos))
                 .derivatives([EpsilonK(1)])
                 .is_err()
         );
-        let eos = EPcpSaft::new(EPcpSaftParameters::new(records, binary)?)?;
+        let eos = ElectrolytePcpSaft::new(ElectrolytePcpSaftParameters::new(records, binary)?)?;
         let state = StateHD::new(310.0, 25.0, &dvector![0.9, 0.05, 0.05]);
         check_gradient(
             eos,
@@ -1055,7 +1067,7 @@ mod tests {
             ]"#,
         )
         .expect("Unable to parse json.");
-        let eos = EPcpSaft::new(EPcpSaftParameters::new(records, vec![])?)?;
+        let eos = ElectrolytePcpSaft::new(ElectrolytePcpSaftParameters::new(records, vec![])?)?;
         assert!(!eos.hard_chain);
         let state = StateHD::new(200.0, 100.0, &dvector![0.6, 0.4]);
         check_gradient(eos, state, [M(0), M(1), Sigma(0)])
@@ -1068,12 +1080,15 @@ mod tests {
         let rho = |dsigma: f64| -> FeosResult<f64> {
             let mut records = water_nacl_records();
             records[1].model_record.sigma += dsigma;
-            let eos = EPcpSaft::new(EPcpSaftParameters::new(records, vec![])?)?;
+            let eos = ElectrolytePcpSaft::new(ElectrolytePcpSaftParameters::new(records, vec![])?)?;
             let s = State::new_npt(&&eos, t, p, &x, Some(DensityInitialization::Liquid))?;
             Ok(s.density.into_reduced())
         };
-        let model = EPcpSaft::new(EPcpSaftParameters::new(water_nacl_records(), vec![])?)?;
-        let ad = EPcpSaftAD::new(Arc::new(model)).derivatives([Sigma(1)])?;
+        let model = ElectrolytePcpSaft::new(ElectrolytePcpSaftParameters::new(
+            water_nacl_records(),
+            vec![],
+        )?)?;
+        let ad = ElectrolytePcpSaftAD::new(Arc::new(model)).derivatives([Sigma(1)])?;
         let s = State::new_npt(
             &ad,
             Temperature::from_inner(&t),

@@ -1,4 +1,4 @@
-use super::EPcpSaftPars;
+use super::ElectrolytePcpSaftPars;
 use feos_core::StateHD;
 use nalgebra::DMatrix;
 use num_dual::DualNum;
@@ -95,7 +95,7 @@ pub enum Multipole {
 }
 
 impl<D: DualNum<Primitive = f64> + Copy> MeanSegmentNumbers<D> {
-    pub fn new(parameters: &EPcpSaftPars<D>, polarity: Multipole) -> Self {
+    pub fn new(parameters: &ElectrolytePcpSaftPars<D>, polarity: Multipole) -> Self {
         let (npoles, comp) = match polarity {
             Multipole::Dipole => (parameters.ndipole, &parameters.dipole_comp),
             Multipole::Quadrupole => (parameters.nquadpole, &parameters.quadpole_comp),
@@ -194,7 +194,7 @@ pub struct Dipole<D> {
 }
 
 impl<D: DualNum<Primitive = f64> + Copy> Dipole<D> {
-    pub fn new(parameters: &EPcpSaftPars<D>) -> Self {
+    pub fn new(parameters: &ElectrolytePcpSaftPars<D>) -> Self {
         let p = parameters;
         let n = p.ndipole;
         let mu2: Vec<D> = p
@@ -227,7 +227,7 @@ impl<D: DualNum<Primitive = f64> + Copy> Dipole<D> {
     #[inline]
     pub fn helmholtz_energy_density(
         &self,
-        parameters: &EPcpSaftPars<D>,
+        parameters: &ElectrolytePcpSaftPars<D>,
         state: &StateHD<D>,
         eta: D,
     ) -> D {
@@ -291,7 +291,7 @@ pub struct Quadrupole<D> {
 }
 
 impl<D: DualNum<Primitive = f64> + Copy> Quadrupole<D> {
-    pub fn new(parameters: &EPcpSaftPars<D>) -> Self {
+    pub fn new(parameters: &ElectrolytePcpSaftPars<D>) -> Self {
         let p = parameters;
         let n = p.nquadpole;
         let q2: Vec<D> = p
@@ -325,7 +325,7 @@ impl<D: DualNum<Primitive = f64> + Copy> Quadrupole<D> {
     #[inline]
     pub fn helmholtz_energy_density(
         &self,
-        parameters: &EPcpSaftPars<D>,
+        parameters: &ElectrolytePcpSaftPars<D>,
         state: &StateHD<D>,
         eta: D,
     ) -> D {
@@ -401,7 +401,7 @@ pub struct DipoleQuadrupole<D> {
 }
 
 impl<D: DualNum<Primitive = f64> + Copy> DipoleQuadrupole<D> {
-    pub fn new(parameters: &EPcpSaftPars<D>, variant: DQVariants) -> Self {
+    pub fn new(parameters: &ElectrolytePcpSaftPars<D>, variant: DQVariants) -> Self {
         let p = parameters;
         let (nd, nq) = (p.ndipole, p.nquadpole);
         let q2: Vec<D> = p
@@ -473,7 +473,7 @@ impl<D: DualNum<Primitive = f64> + Copy> DipoleQuadrupole<D> {
     #[inline]
     pub fn helmholtz_energy_density(
         &self,
-        parameters: &EPcpSaftPars<D>,
+        parameters: &ElectrolytePcpSaftPars<D>,
         state: &StateHD<D>,
         eta: D,
     ) -> D {
@@ -533,7 +533,7 @@ impl<D: DualNum<Primitive = f64> + Copy> DipoleQuadrupole<D> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::epcpsaft::EPcpSaftParameters;
+    use crate::epcpsaft::ElectrolytePcpSaftParameters;
     use crate::epcpsaft::eos::dispersion::tests::a_disp;
     use crate::epcpsaft::parameters::utils::{
         carbon_dioxide_parameters, dme_co2_parameters, dme_parameters,
@@ -544,15 +544,15 @@ mod tests {
     use itertools::Itertools;
     use nalgebra::{DVector, dvector};
 
-    fn eta(p: &EPcpSaftPars, s: &StateHD<f64>) -> f64 {
+    fn eta(p: &ElectrolytePcpSaftPars, s: &StateHD<f64>) -> f64 {
         super::super::hard_sphere_and_properties(p, s).1[3]
     }
 
-    fn a_dipole(p: &EPcpSaftPars, s: &StateHD<f64>) -> f64 {
+    fn a_dipole(p: &ElectrolytePcpSaftPars, s: &StateHD<f64>) -> f64 {
         Dipole::new(p).helmholtz_energy_density(p, s, eta(p, s))
     }
 
-    fn a_quadrupole(p: &EPcpSaftPars, s: &StateHD<f64>) -> f64 {
+    fn a_quadrupole(p: &ElectrolytePcpSaftPars, s: &StateHD<f64>) -> f64 {
         Quadrupole::new(p).helmholtz_energy_density(p, s, eta(p, s))
     }
 
@@ -569,8 +569,8 @@ mod tests {
 
     #[test]
     fn test_dipolar_contribution_mix() {
-        let parameters = EPcpSaftPars::new(
-            &EPcpSaftParameters::from_json(
+        let parameters = ElectrolytePcpSaftPars::new(
+            &ElectrolytePcpSaftParameters::from_json(
                 vec!["acetone", "butanal", "dimethyl ether"],
                 "../../parameters/pcsaft/gross2006.json",
                 None,
@@ -593,8 +593,8 @@ mod tests {
             .permutations(3)
             .zip([1.0, 2.0, 3.0].into_iter().permutations(3))
             .map(|(components, n)| {
-                let parameters = EPcpSaftPars::new(
-                    &EPcpSaftParameters::from_json(
+                let parameters = ElectrolytePcpSaftPars::new(
+                    &ElectrolytePcpSaftParameters::from_json(
                         components.clone(),
                         "../../parameters/pcsaft/gross2006.json",
                         None,
@@ -629,8 +629,8 @@ mod tests {
 
     #[test]
     fn test_quadrupolar_contribution_mix() {
-        let parameters = EPcpSaftPars::new(
-            &EPcpSaftParameters::from_json(
+        let parameters = ElectrolytePcpSaftPars::new(
+            &ElectrolytePcpSaftParameters::from_json(
                 vec!["carbon dioxide", "chlorine", "ethylene"],
                 "../../parameters/pcsaft/gross2005_literature.json",
                 None,
@@ -653,8 +653,8 @@ mod tests {
             .permutations(3)
             .zip([1.0, 2.0, 3.0].into_iter().permutations(3))
             .map(|(components, n)| {
-                let parameters = EPcpSaftPars::new(
-                    &EPcpSaftParameters::from_json(
+                let parameters = ElectrolytePcpSaftPars::new(
+                    &ElectrolytePcpSaftParameters::from_json(
                         components.clone(),
                         "../../parameters/pcsaft/gross2005_literature.json",
                         None,

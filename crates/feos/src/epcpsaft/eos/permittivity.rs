@@ -1,4 +1,4 @@
-use crate::epcpsaft::parameters::EPcpSaftPars;
+use crate::epcpsaft::parameters::ElectrolytePcpSaftPars;
 use feos_core::StateHD;
 use num_dual::DualNum;
 use quantity::{COULOMB, EPSILON0, FARAD, JOULE, KB, KELVIN, METER, QE};
@@ -9,7 +9,7 @@ pub fn epsilon_0() -> f64 {
     (EPSILON0 / (FARAD / METER)).into_value()
 }
 
-impl<D: DualNum<Primitive = f64> + Copy> EPcpSaftPars<D> {
+impl<D: DualNum<Primitive = f64> + Copy> ElectrolytePcpSaftPars<D> {
     /// Relative permittivity of the mixture (Rueben et al. 2024, perturbation theory of Neumaier et al. 2022).
     ///
     /// eps_r = 1 + 3y [1 + y + (17/16 I - 1) y^2],  I = 1 + a2 (exp(-y) - 1),
@@ -96,7 +96,7 @@ mod tests {
     #[test]
     fn permittivity_formula() {
         // reference: explicit evaluation of the formula in the docstring
-        let p = EPcpSaftPars::new(&water_nacl_parameters()).unwrap();
+        let p = ElectrolytePcpSaftPars::new(&water_nacl_parameters()).unwrap();
         let t = 298.15;
         let v = 31.875;
         let s = StateHD::new(t, v, &dvector![0.9, 0.05, 0.05]);
@@ -120,7 +120,7 @@ mod tests {
     #[test]
     fn permittivity_offset() {
         // the offset adds sum_k c_k tau^k with its temperature derivatives
-        let mut p = EPcpSaftPars::new(&water_nacl_parameters()).unwrap();
+        let mut p = ElectrolytePcpSaftPars::new(&water_nacl_parameters()).unwrap();
         let (t, v, x) = (318.15, 31.875, dvector![0.9, 0.05, 0.05]);
         let without = |t: Dual2_64| {
             let s = StateHD::new(t, Dual2_64::from(v), &x.map(Dual2_64::from));
@@ -155,12 +155,12 @@ mod tests {
     #[test]
     fn permittivity_offset_density_scale() {
         // offset c(T) rho_0 / rho_ref(T): value, zero without the component, derivatives with respect to T and V
-        let mut p = EPcpSaftPars::new(&water_nacl_parameters()).unwrap();
+        let mut p = ElectrolytePcpSaftPars::new(&water_nacl_parameters()).unwrap();
         let c = [0.4, -1.3, 0.25, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
         let d = [
             0.0345, -0.0012, -0.0004, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
         ];
-        let eps = |p: &EPcpSaftPars<f64>, t: f64, v: f64, x: &nalgebra::DVector<f64>| {
+        let eps = |p: &ElectrolytePcpSaftPars<f64>, t: f64, v: f64, x: &nalgebra::DVector<f64>| {
             p.permittivity(&StateHD::new(t, v, x)).unwrap()
         };
         let (t, v, x) = (318.15, 31.875, dvector![0.9, 0.05, 0.05]);

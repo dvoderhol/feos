@@ -5,20 +5,20 @@ use crate::parameter::PyParametersOrGcParameters;
 use crate::residual::ResidualModel;
 use crate::state::PyState;
 use feos::epcpsaft::{
-    BornDiameter, DQVariants, EPcpSaft, EPcpSaftOptions, EPcpSaftVariants, MsaPacking,
-    PairingConstant,
+    BornDiameter, DQVariants, ElectrolytePcpSaft, ElectrolytePcpSaftOptions,
+    ElectrolytePcpSaftVariants, MsaPacking, PairingConstant,
 };
 use feos_core::{EquationOfState, ReferenceSystem, ResidualDyn, StateHD};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use std::sync::Arc;
 
-fn epcpsaft_variant(epcpsaft_variant: &str) -> PyResult<EPcpSaftVariants> {
+fn epcpsaft_variant(epcpsaft_variant: &str) -> PyResult<ElectrolytePcpSaftVariants> {
     match epcpsaft_variant {
-        "dh" => Ok(EPcpSaftVariants::DebyeHueckel),
-        "msa" => Ok(EPcpSaftVariants::MeanSphericalApproximation),
-        "bidh" => Ok(EPcpSaftVariants::BiDH),
-        "bimsa" => Ok(EPcpSaftVariants::BiMSA),
+        "dh" => Ok(ElectrolytePcpSaftVariants::DebyeHueckel),
+        "msa" => Ok(ElectrolytePcpSaftVariants::MeanSphericalApproximation),
+        "bidh" => Ok(ElectrolytePcpSaftVariants::BiDH),
+        "bimsa" => Ok(ElectrolytePcpSaftVariants::BiMSA),
         _ => Err(PyErr::new::<PyValueError, _>(
             r#"epcpsaft_variant must be "dh", "msa", "bidh" or "bimsa""#,
         )),
@@ -45,7 +45,7 @@ pub(crate) fn epcpsaft_options(
     permittivity_offset: Vec<f64>,
     permittivity_offset_density: Vec<f64>,
     permittivity_offset_component: usize,
-) -> PyResult<EPcpSaftOptions> {
+) -> PyResult<ElectrolytePcpSaftOptions> {
     let born_diameter = match born_diameter {
         "hs" => BornDiameter::HardSphere,
         "sigma" => BornDiameter::Sigma,
@@ -89,7 +89,7 @@ pub(crate) fn epcpsaft_options(
             ));
         }
     };
-    Ok(EPcpSaftOptions {
+    Ok(ElectrolytePcpSaftOptions {
         max_eta,
         max_iter_cross_assoc,
         tol_cross_assoc,
@@ -236,8 +236,8 @@ impl PyEquationOfState {
                 parameters.try_convert_homosegmented()
             }
         }?;
-        let residual = ResidualModel::EPcpSaft(
-            EPcpSaft::with_options(parameters, options).map_err(PyFeosError::from)?,
+        let residual = ResidualModel::ElectrolytePcpSaft(
+            ElectrolytePcpSaft::with_options(parameters, options).map_err(PyFeosError::from)?,
         );
         let ideal_gas = vec![IdealGasModel::NoModel; residual.components()];
         Ok(Self(Arc::new(EquationOfState::new(ideal_gas, residual))))
@@ -254,7 +254,7 @@ impl PyState {
     fn permittivity(&self) -> PyResult<f64> {
         let s = &self.0;
         let eos = match &s.eos.residual {
-            ResidualModel::EPcpSaft(eos) => eos,
+            ResidualModel::ElectrolytePcpSaft(eos) => eos,
             _ => {
                 return Err(PyErr::new::<PyValueError, _>(
                     "The permittivity is only available for ePCP-SAFT.",

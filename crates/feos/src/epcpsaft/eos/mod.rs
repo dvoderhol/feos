@@ -1,4 +1,6 @@
-use super::parameters::{EPcpSaftAssociationRecord, EPcpSaftParameters, EPcpSaftPars};
+use super::parameters::{
+    ElectrolytePcpSaftAssociationRecord, ElectrolytePcpSaftParameters, ElectrolytePcpSaftPars,
+};
 use crate::association::AssociationStrength;
 use crate::hard_sphere::{HardSphereProperties, MonomerShape};
 use feos_core::{
@@ -25,8 +27,8 @@ mod msa;
 pub(crate) mod permittivity;
 pub(crate) mod polar;
 pub use ad::{
-    ELECTROLYTE_GRADIENT_CHUNK, EPcpSaftAD, EPcpSaftParameter, ElectrolyteDerivatives,
-    ValueGradient, electrolyte_properties_derivatives,
+    ELECTROLYTE_GRADIENT_CHUNK, ElectrolyteDerivatives, ElectrolytePcpSaftAD,
+    ElectrolytePcpSaftParameter, ValueGradient, electrolyte_properties_derivatives,
 };
 use association::Association;
 use born::Born;
@@ -41,7 +43,7 @@ use polar::{Dipole, DipoleQuadrupole, Quadrupole};
 /// Implemented variants of the ePCP-SAFT equation of state: the term for the electrostatic
 /// interactions between ions.
 #[derive(Copy, Clone, PartialEq, Debug)]
-pub enum EPcpSaftVariants {
+pub enum ElectrolytePcpSaftVariants {
     /// Debye-Hückel term (as in ePC-SAFT).
     DebyeHueckel,
     /// Mean spherical approximation of the primitive model (Blum 1975).
@@ -63,13 +65,13 @@ pub enum BornDiameter {
 
 /// Customization options for the ePCP-SAFT equation of state.
 #[derive(Copy, Clone)]
-pub struct EPcpSaftOptions {
+pub struct ElectrolytePcpSaftOptions {
     pub max_eta: f64,
     pub max_iter_cross_assoc: usize,
     pub tol_cross_assoc: f64,
     pub dq_variant: DQVariants,
     /// Term for the electrostatic interactions between ions
-    pub epcpsaft_variant: EPcpSaftVariants,
+    pub epcpsaft_variant: ElectrolytePcpSaftVariants,
     /// Species in the packing term of the MSA (variants MSA and BiMSA)
     pub msa_packing: MsaPacking,
     /// Correction added to the diameter of all cations in the Born term (Angstrom)
@@ -99,14 +101,14 @@ pub struct EPcpSaftOptions {
     pub permittivity_offset_component: usize,
 }
 
-impl Default for EPcpSaftOptions {
+impl Default for ElectrolytePcpSaftOptions {
     fn default() -> Self {
         Self {
             max_eta: 0.5,
             max_iter_cross_assoc: 50,
             tol_cross_assoc: 1e-10,
             dq_variant: DQVariants::DQ35,
-            epcpsaft_variant: EPcpSaftVariants::DebyeHueckel,
+            epcpsaft_variant: ElectrolytePcpSaftVariants::DebyeHueckel,
             msa_packing: MsaPacking::Ions,
             born_delta_cation: 0.0,
             born_delta_anion: 0.0,
@@ -125,10 +127,10 @@ impl Default for EPcpSaftOptions {
 /// ePCP-SAFT equation of state: PCP-SAFT with ion-ion contributions (Debye-Hückel, mean
 /// spherical approximation, or either with ion pairing: BiDH, BiMSA), a Born contribution and
 /// the permittivity model of Rueben et al. (2024).
-pub struct EPcpSaft {
-    pub parameters: EPcpSaftParameters,
-    params: EPcpSaftPars,
-    options: EPcpSaftOptions,
+pub struct ElectrolytePcpSaft {
+    pub parameters: ElectrolytePcpSaftParameters,
+    params: ElectrolytePcpSaftPars,
+    options: ElectrolytePcpSaftOptions,
     hard_chain: bool,
     dipole: bool,
     quadrupole: bool,
@@ -137,14 +139,14 @@ pub struct EPcpSaft {
     ionic: bool,
 }
 
-impl EPcpSaft {
-    pub fn new(parameters: EPcpSaftParameters) -> FeosResult<Self> {
-        Self::with_options(parameters, EPcpSaftOptions::default())
+impl ElectrolytePcpSaft {
+    pub fn new(parameters: ElectrolytePcpSaftParameters) -> FeosResult<Self> {
+        Self::with_options(parameters, ElectrolytePcpSaftOptions::default())
     }
 
     pub fn with_options(
-        parameters: EPcpSaftParameters,
-        options: EPcpSaftOptions,
+        parameters: ElectrolytePcpSaftParameters,
+        options: ElectrolytePcpSaftOptions,
     ) -> FeosResult<Self> {
         if let PairingConstant::Shell(theta) = options.ion_pairing_constant
             && theta <= 1.0
@@ -153,7 +155,7 @@ impl EPcpSaft {
                 "ion_pairing_constant Shell({theta}): the binding distance factor must be larger than 1"
             )));
         }
-        let mut params = EPcpSaftPars::new(&parameters)?;
+        let mut params = ElectrolytePcpSaftPars::new(&parameters)?;
         params.born_delta = [options.born_delta_cation, options.born_delta_anion];
         params.dh_delta = [options.dh_delta_cation, options.dh_delta_anion];
         if let PairingConstant::Shell(theta) = options.ion_pairing_constant {
@@ -200,7 +202,7 @@ impl EPcpSaft {
     }
 
     /// The parameters in an easier accessible format.
-    pub fn params(&self) -> &EPcpSaftPars {
+    pub fn params(&self) -> &ElectrolytePcpSaftPars {
         &self.params
     }
 
@@ -224,7 +226,7 @@ impl EPcpSaft {
     /// with respect to m are calculated).
     pub(crate) fn for_each_contribution_with<D: DualNum<Primitive = f64> + Copy>(
         &self,
-        p: &EPcpSaftPars<D>,
+        p: &ElectrolytePcpSaftPars<D>,
         state: &StateHD<D>,
         hard_chain: bool,
         mut f: impl FnMut(&'static str, D),
@@ -272,7 +274,7 @@ impl EPcpSaft {
             let permittivity = p.permittivity(state).unwrap();
             let bjerrum_length = p.bjerrum_length(state.temperature, permittivity);
             match self.options.epcpsaft_variant {
-                EPcpSaftVariants::DebyeHueckel => f(
+                ElectrolytePcpSaftVariants::DebyeHueckel => f(
                     "Ionic",
                     Ionic.helmholtz_energy_density(
                         p,
@@ -281,7 +283,7 @@ impl EPcpSaft {
                         bjerrum_length,
                     ),
                 ),
-                EPcpSaftVariants::MeanSphericalApproximation => f(
+                ElectrolytePcpSaftVariants::MeanSphericalApproximation => f(
                     "MSA",
                     Msa(self.options.msa_packing).helmholtz_energy_density(
                         p,
@@ -290,7 +292,7 @@ impl EPcpSaft {
                         bjerrum_length,
                     ),
                 ),
-                EPcpSaftVariants::BiDH => {
+                ElectrolytePcpSaftVariants::BiDH => {
                     let (rho, z, di, g, fp) = ion_pair_input(p, state, &d);
                     let d_dh = p.dh_diameter(state.temperature);
                     let di_dh: Vec<D> = p.ionic_comp.iter().map(|&i| d_dh[i]).collect();
@@ -312,7 +314,7 @@ impl EPcpSaft {
                         .0,
                     )
                 }
-                EPcpSaftVariants::BiMSA => {
+                ElectrolytePcpSaftVariants::BiMSA => {
                     let (rho, z, di, g, fp) = ion_pair_input(p, state, &d);
                     let delta = msa::packing_term(self.options.msa_packing, p, state, &d);
                     let input = bimsa::BiMsaInput {
@@ -343,7 +345,7 @@ impl EPcpSaft {
     }
 }
 
-impl<D: DualNum<Primitive = f64> + Copy> EPcpSaftPars<D> {
+impl<D: DualNum<Primitive = f64> + Copy> ElectrolytePcpSaftPars<D> {
     /// Hard-sphere diameter: PC-SAFT diameter for neutral components,
     /// temperature-independent d_i = (1 - 0.12) sigma_i for ions (Held et al. 2014).
     pub fn diameter(&self, temperature: D) -> DVector<D> {
@@ -410,7 +412,7 @@ impl<D: DualNum<Primitive = f64> + Copy> EPcpSaftPars<D> {
 /// `crate::hard_sphere::HardSphere::helmholtz_energy_density_and_properties`: Helmholtz energy
 /// density, packing fractions and diameters (shared with the other contributions).
 fn hard_sphere_and_properties<D: DualNum<Primitive = f64> + Copy>(
-    p: &EPcpSaftPars<D>,
+    p: &ElectrolytePcpSaftPars<D>,
     state: &StateHD<D>,
 ) -> (D, [D; 4], DVector<D>) {
     let diameter = p.diameter(state.temperature);
@@ -431,7 +433,7 @@ fn hard_sphere_and_properties<D: DualNum<Primitive = f64> + Copy>(
     (a, zeta, diameter)
 }
 
-impl ResidualDyn for EPcpSaft {
+impl ResidualDyn for ElectrolytePcpSaft {
     fn components(&self) -> usize {
         self.parameters.pure.len()
     }
@@ -453,7 +455,7 @@ impl ResidualDyn for EPcpSaft {
     }
 }
 
-impl Subset for EPcpSaft {
+impl Subset for ElectrolytePcpSaft {
     /// The component that scales the permittivity offset keeps its index in the subset. If the
     /// subset does not contain it, its density and thereby the scaled offset are zero.
     fn subset(&self, component_list: &[usize]) -> Self {
@@ -479,7 +481,7 @@ impl Subset for EPcpSaft {
     }
 }
 
-impl Molarweight for EPcpSaft {
+impl Molarweight for ElectrolytePcpSaft {
     fn molar_weight(&self) -> MolarWeight<DVector<f64>> {
         self.parameters.molar_weight.clone()
     }
@@ -487,7 +489,7 @@ impl Molarweight for EPcpSaft {
 
 /// Hard-sphere properties of the PC-SAFT segments (as `crate::pcsaft`); the hard-sphere term of
 /// this module is compared with `crate::hard_sphere::HardSphere` in the tests.
-impl HardSphereProperties for EPcpSaftPars {
+impl HardSphereProperties for ElectrolytePcpSaftPars {
     fn monomer_shape<N: DualNum<Primitive = f64>>(&self, _: N) -> MonomerShape<'_, N> {
         MonomerShape::NonSpherical(&self.m)
     }
@@ -498,8 +500,8 @@ impl HardSphereProperties for EPcpSaftPars {
 }
 
 /// Association strength of PC-SAFT (as `crate::pcsaft`) for `crate::association`.
-impl AssociationStrength for EPcpSaftPars {
-    type Record = EPcpSaftAssociationRecord;
+impl AssociationStrength for ElectrolytePcpSaftPars {
+    type Record = ElectrolytePcpSaftAssociationRecord;
 
     fn association_strength_ij<D: DualNum<Primitive = f64> + Copy>(
         &self,
@@ -544,7 +546,7 @@ fn chapman_enskog_thermal_conductivity(
         / KELVIN
 }
 
-impl EntropyScaling for EPcpSaft {
+impl EntropyScaling for ElectrolytePcpSaft {
     fn viscosity_reference(
         &self,
         temperature: Temperature,
@@ -705,7 +707,7 @@ impl EntropyScaling for EPcpSaft {
 /// variants.
 #[expect(clippy::type_complexity)]
 fn ion_pair_input<D: DualNum<Primitive = f64> + Copy>(
-    p: &EPcpSaftPars<D>,
+    p: &ElectrolytePcpSaftPars<D>,
     state: &StateHD<D>,
     d: &DVector<D>,
 ) -> (
@@ -950,7 +952,7 @@ mod tests {
 mod tests_electrolyte {
     use super::*;
     use crate::epcpsaft::parameters::utils::{water_nacl_parameters, water_nacl_records};
-    use crate::epcpsaft::{EPcpSaftAssociationRecord, EPcpSaftRecord};
+    use crate::epcpsaft::{ElectrolytePcpSaftAssociationRecord, ElectrolytePcpSaftRecord};
     use approx::assert_relative_eq;
     #[cfg(feature = "pcsaft")]
     use feos_core::parameter::IdentifierOption;
@@ -979,7 +981,7 @@ mod tests_electrolyte {
             files.1,
             IdentifierOption::Name,
         )?);
-        let epcpsaft = EPcpSaft::new(EPcpSaftParameters::from_json(
+        let epcpsaft = ElectrolytePcpSaft::new(ElectrolytePcpSaftParameters::from_json(
             COMPONENTS.to_vec(),
             files.0,
             files.1,
@@ -1047,9 +1049,9 @@ mod tests_electrolyte {
                     ..Default::default()
                 },
             );
-            let epcpsaft = EPcpSaft::with_options(
-                EPcpSaftParameters::new(serde_json::from_str(json).unwrap(), vec![])?,
-                EPcpSaftOptions {
+            let epcpsaft = ElectrolytePcpSaft::with_options(
+                ElectrolytePcpSaftParameters::new(serde_json::from_str(json).unwrap(), vec![])?,
+                ElectrolytePcpSaftOptions {
                     dq_variant: dq_epcpsaft,
                     ..Default::default()
                 },
@@ -1077,7 +1079,7 @@ mod tests_electrolyte {
             serde_json::from_str(&json).unwrap(),
             vec![],
         )?)?;
-        let epcpsaft = EPcpSaft::new(water_nacl_parameters())?;
+        let epcpsaft = ElectrolytePcpSaft::new(water_nacl_parameters())?;
         for (t, x) in [(298.15, [0.9, 0.05, 0.05]), (350.0, [0.98, 0.01, 0.01])] {
             let s = StateHD::new(t, 30.0, &DVector::from_row_slice(&x));
             let a = (&epcsaft).reduced_helmholtz_energy_density_contributions(&s);
@@ -1085,6 +1087,52 @@ mod tests_electrolyte {
             for name in ["Ionic", "Born"] {
                 let find = |c: &[(&str, f64)]| c.iter().find(|(n, _)| *n == name).unwrap().1;
                 assert_relative_eq!(find(&a), find(&b), max_relative = 1e-5);
+            }
+        }
+        Ok(())
+    }
+
+    /// The electrolyte properties of feos-core (activities, volume, heat capacity and enthalpy
+    /// differences) take any residual model: ePC-SAFT (crate::epcsaft) and ePCP-SAFT with the
+    /// same records agree up to the different vacuum permittivity.
+    #[cfg(feature = "epcsaft")]
+    #[test]
+    fn electrolyte_properties_as_epcsaft() -> FeosResult<()> {
+        use crate::epcsaft::{ElectrolytePcSaft, ElectrolytePcSaftParameters};
+        use feos_core::ad::ElectrolyteProperties;
+        let json = serde_json::to_string(&water_nacl_records()).unwrap();
+        let epcsaft = ElectrolytePcSaft::new(ElectrolytePcSaftParameters::new(
+            serde_json::from_str(&json).unwrap(),
+            vec![],
+        )?)?;
+        let epcpsaft = ElectrolytePcpSaft::new(water_nacl_parameters())?;
+        let moles = dvector![1.0 / 0.018015268, 1.5, 1.5] * MOL;
+        for t in [298.15, 340.0] {
+            let a = ElectrolyteProperties::<f64>::new(&&epcsaft, t * KELVIN, BAR, &moles, 0)?;
+            let b = ElectrolyteProperties::<f64>::new(&&epcpsaft, t * KELVIN, BAR, &moles, 0)?;
+            assert_relative_eq!(
+                a.ln_solvent_activity,
+                b.ln_solvent_activity,
+                max_relative = 1e-5
+            );
+            for i in 1..3 {
+                assert_relative_eq!(a.ln_gamma[i], b.ln_gamma[i], max_relative = 1e-5);
+            }
+            for (x, y) in [
+                (
+                    a.volume_difference.into_reduced(),
+                    b.volume_difference.into_reduced(),
+                ),
+                (
+                    a.residual_heat_capacity_difference.into_reduced(),
+                    b.residual_heat_capacity_difference.into_reduced(),
+                ),
+                (
+                    a.relative_enthalpy.into_reduced(),
+                    b.relative_enthalpy.into_reduced(),
+                ),
+            ] {
+                assert_relative_eq!(x, y, max_relative = 1e-4);
             }
         }
         Ok(())
@@ -1099,7 +1147,7 @@ mod tests_electrolyte {
             serde_json::from_str(&std::fs::read_to_string(f).unwrap()).unwrap()
         };
         let pcp = read("../../parameters/pcsaft/esper2023.json");
-        let mut epcp = read("../../parameters/epcpsaft/esper2023.json");
+        let mut epcp = read("../../parameters/epcpsaft/esper2023_w_permittivity_added.json");
         assert_eq!(pcp.len(), epcp.len());
         let mut n_permittivity = 0;
         for (a, b) in pcp.iter().zip(epcp.iter_mut()) {
@@ -1111,10 +1159,14 @@ mod tests_electrolyte {
             assert_eq!(a, b);
         }
         assert!(n_permittivity > 0);
-        let records: Vec<PureRecord<EPcpSaftRecord, EPcpSaftAssociationRecord>> =
-            serde_json::from_str(
-                &std::fs::read_to_string("../../parameters/epcpsaft/esper2023.json").unwrap(),
-            )?;
+        let records: Vec<
+            PureRecord<ElectrolytePcpSaftRecord, ElectrolytePcpSaftAssociationRecord>,
+        > = serde_json::from_str(
+            &std::fs::read_to_string(
+                "../../parameters/epcpsaft/esper2023_w_permittivity_added.json",
+            )
+            .unwrap(),
+        )?;
         assert_eq!(
             records
                 .iter()
@@ -1128,13 +1180,13 @@ mod tests_electrolyte {
     /// The component that scales the permittivity offset must be a neutral component of the system.
     #[test]
     fn permittivity_offset_component() {
-        let options = |c| EPcpSaftOptions {
+        let options = |c| ElectrolytePcpSaftOptions {
             permittivity_offset: [0.5; 12],
             permittivity_offset_density: [0.03; 12],
             permittivity_offset_component: c,
             ..Default::default()
         };
-        let new = |c| EPcpSaft::with_options(water_nacl_parameters(), options(c));
+        let new = |c| ElectrolytePcpSaft::with_options(water_nacl_parameters(), options(c));
         assert!(new(0).is_ok());
         assert!(new(1).is_err());
         assert!(new(3).is_err());
@@ -1144,12 +1196,12 @@ mod tests_electrolyte {
     /// `dh_delta_anion` (anions); the solvent diameter is not shifted.
     #[test]
     fn dh_diameter_shifts() -> FeosResult<()> {
-        let options = EPcpSaftOptions {
+        let options = ElectrolytePcpSaftOptions {
             dh_delta_cation: 0.3,
             dh_delta_anion: 0.5,
             ..Default::default()
         };
-        let eos = EPcpSaft::with_options(water_nacl_parameters(), options)?;
+        let eos = ElectrolytePcpSaft::with_options(water_nacl_parameters(), options)?;
         let d = eos.params.diameter(298.15);
         let d_dh = eos.params.dh_diameter(298.15);
         assert!(eos.params.z[1] * eos.params.z[2] < 0.0);
@@ -1166,12 +1218,12 @@ mod tests_electrolyte {
     /// the component.
     #[test]
     fn subset_permittivity_offset() -> FeosResult<()> {
-        let options = EPcpSaftOptions {
+        let options = ElectrolytePcpSaftOptions {
             permittivity_offset: [0.5; 12],
             permittivity_offset_density: [0.03; 12],
             ..Default::default()
         };
-        let eos = EPcpSaft::with_options(water_nacl_parameters(), options)?;
+        let eos = ElectrolytePcpSaft::with_options(water_nacl_parameters(), options)?;
         let reordered = eos.subset(&[1, 2, 0]);
         assert_eq!(reordered.options.permittivity_offset_component, 2);
         let full = StateHD::new(298.15, 30.0, &dvector![0.9, 0.05, 0.05]);
@@ -1196,9 +1248,11 @@ mod tests_electrolyte {
     #[test]
     fn permittivity_record_without_ions() -> FeosResult<()> {
         let mut record = water_nacl_records()[0].clone();
-        let water = EPcpSaft::new(EPcpSaftParameters::new_pure(record.clone())?)?;
+        let water =
+            ElectrolytePcpSaft::new(ElectrolytePcpSaftParameters::new_pure(record.clone())?)?;
         record.model_record.permittivity_record = None;
-        let water_no_eps = EPcpSaft::new(EPcpSaftParameters::new_pure(record)?)?;
+        let water_no_eps =
+            ElectrolytePcpSaft::new(ElectrolytePcpSaftParameters::new_pure(record)?)?;
         let s = StateHD::new(298.15, 18.0, &dvector![1.0]);
         assert_eq!(
             (&water).reduced_helmholtz_energy_density_contributions(&s),
@@ -1211,7 +1265,7 @@ mod tests_electrolyte {
 
     #[test]
     fn ion_rules() -> FeosResult<()> {
-        let eos = EPcpSaft::new(water_nacl_parameters())?;
+        let eos = ElectrolytePcpSaft::new(water_nacl_parameters())?;
         let p = &eos.params;
         assert_eq!(p.ionic_comp, vec![1, 2]);
         // like-charged ions: k_ij = 1, i.e. no dispersion
@@ -1230,24 +1284,24 @@ mod tests_electrolyte {
             );
         }
         // Born diameter
-        let options = EPcpSaftOptions {
+        let options = ElectrolytePcpSaftOptions {
             born_delta_cation: 0.3,
             born_delta_anion: -0.1,
             ..Default::default()
         };
-        let eos_delta = EPcpSaft::with_options(water_nacl_parameters(), options)?;
+        let eos_delta = ElectrolytePcpSaft::with_options(water_nacl_parameters(), options)?;
         let db = eos_delta.born_diameter(298.15);
         let d = p.hs_diameter(298.15);
         assert_eq!(db[0], d[0]);
         assert_eq!(db[1], d[1] + 0.3);
         assert_eq!(db[2], d[2] - 0.1);
-        let options = EPcpSaftOptions {
+        let options = ElectrolytePcpSaftOptions {
             born_delta_cation: 0.3,
             born_delta_anion: -0.1,
             born_diameter: BornDiameter::Sigma,
             ..Default::default()
         };
-        let eos_sigma = EPcpSaft::with_options(water_nacl_parameters(), options)?;
+        let eos_sigma = ElectrolytePcpSaft::with_options(water_nacl_parameters(), options)?;
         let db = eos_sigma.born_diameter(298.15);
         assert_eq!(db[0], d[0]);
         assert_eq!(db[1], p.sigma[1] + 0.3);
@@ -1259,9 +1313,9 @@ mod tests_electrolyte {
     fn missing_permittivity_record() {
         let mut records = water_nacl_records();
         records[0].model_record.permittivity_record = None;
-        let p = EPcpSaftParameters::new(records, vec![]).unwrap();
+        let p = ElectrolytePcpSaftParameters::new(records, vec![]).unwrap();
         assert!(matches!(
-            EPcpSaft::new(p),
+            ElectrolytePcpSaft::new(p),
             Err(FeosError::IncompatibleParameters(_))
         ));
     }
@@ -1270,7 +1324,7 @@ mod tests_electrolyte {
     /// -z_i^2 e^2 / (4 pi eps_0 kT d_i) (1 - 1/eps_r(pure water)).
     #[test]
     fn born_infinite_dilution() -> FeosResult<()> {
-        let eos = EPcpSaft::new(water_nacl_parameters())?;
+        let eos = ElectrolytePcpSaft::new(water_nacl_parameters())?;
         let t = 298.15;
         let v = 30.0;
         let n = dvector![
@@ -1315,42 +1369,50 @@ mod tests_electrolyte {
     }
 
     /// all ionic terms
-    const VARIANTS: [(EPcpSaftVariants, MsaPacking, &str); 5] = [
-        (EPcpSaftVariants::DebyeHueckel, MsaPacking::Ions, "Ionic"),
+    const VARIANTS: [(ElectrolytePcpSaftVariants, MsaPacking, &str); 5] = [
         (
-            EPcpSaftVariants::MeanSphericalApproximation,
+            ElectrolytePcpSaftVariants::DebyeHueckel,
+            MsaPacking::Ions,
+            "Ionic",
+        ),
+        (
+            ElectrolytePcpSaftVariants::MeanSphericalApproximation,
             MsaPacking::Ions,
             "MSA",
         ),
         (
-            EPcpSaftVariants::MeanSphericalApproximation,
+            ElectrolytePcpSaftVariants::MeanSphericalApproximation,
             MsaPacking::Total,
             "MSA",
         ),
-        (EPcpSaftVariants::BiDH, MsaPacking::Ions, "BiDH"),
-        (EPcpSaftVariants::BiMSA, MsaPacking::Ions, "BiMSA"),
+        (ElectrolytePcpSaftVariants::BiDH, MsaPacking::Ions, "BiDH"),
+        (ElectrolytePcpSaftVariants::BiMSA, MsaPacking::Ions, "BiMSA"),
     ];
 
     fn with_variant(
-        epcpsaft_variant: EPcpSaftVariants,
+        epcpsaft_variant: ElectrolytePcpSaftVariants,
         msa_packing: MsaPacking,
-    ) -> FeosResult<EPcpSaft> {
-        let options = EPcpSaftOptions {
+    ) -> FeosResult<ElectrolytePcpSaft> {
+        let options = ElectrolytePcpSaftOptions {
             epcpsaft_variant,
             msa_packing,
             ..Default::default()
         };
-        EPcpSaft::with_options(water_nacl_parameters(), options)
+        ElectrolytePcpSaft::with_options(water_nacl_parameters(), options)
     }
 
-    fn limiting_law(variant: EPcpSaftVariants, packing: MsaPacking, name: &str) -> FeosResult<()> {
+    fn limiting_law(
+        variant: ElectrolytePcpSaftVariants,
+        packing: MsaPacking,
+        name: &str,
+    ) -> FeosResult<()> {
         let eos = with_variant(variant, packing)?;
         let t = 298.15;
         let v = 30.0;
         // deviations from the limiting law are of order kappa d (6e-4, 6e-7, 6e-10); with ion pairing additionally
         // of order rho K g / (lambda_B kappa) (about 1e-3, 1e-6, 1e-9: pairing is of first order in the density)
         let factor = match variant {
-            EPcpSaftVariants::BiDH | EPcpSaftVariants::BiMSA => 5.0,
+            ElectrolytePcpSaftVariants::BiDH | ElectrolytePcpSaftVariants::BiMSA => 5.0,
             _ => 1.0,
         };
         for (c, tol) in [
@@ -1388,7 +1450,7 @@ mod tests_electrolyte {
         Ok(())
     }
 
-    fn pressure_fd(variant: EPcpSaftVariants, packing: MsaPacking) -> FeosResult<()> {
+    fn pressure_fd(variant: ElectrolytePcpSaftVariants, packing: MsaPacking) -> FeosResult<()> {
         let eos = with_variant(variant, packing)?;
         let t = 310.0;
         let v = 25.0;
@@ -1417,9 +1479,9 @@ mod tests_electrolyte {
     /// at finite concentrations; all other contributions are identical
     #[test]
     fn msa_and_debye_hueckel() -> FeosResult<()> {
-        let dh = with_variant(EPcpSaftVariants::DebyeHueckel, MsaPacking::Ions)?;
+        let dh = with_variant(ElectrolytePcpSaftVariants::DebyeHueckel, MsaPacking::Ions)?;
         let msa = with_variant(
-            EPcpSaftVariants::MeanSphericalApproximation,
+            ElectrolytePcpSaftVariants::MeanSphericalApproximation,
             MsaPacking::Ions,
         )?;
         for (c, close) in [(1e-9, true), (0.05, false)] {
@@ -1486,7 +1548,7 @@ mod tests_electrolyte {
 
     #[test]
     fn electrolyte_state() -> FeosResult<()> {
-        let eos = EPcpSaft::new(water_nacl_parameters())?;
+        let eos = ElectrolytePcpSaft::new(water_nacl_parameters())?;
         let n = dvector![0.9, 0.05, 0.05] * MOL;
         let s = State::new_npt(
             &&eos,

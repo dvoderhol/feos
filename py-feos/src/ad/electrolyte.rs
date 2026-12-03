@@ -3,7 +3,7 @@ use crate::eos::epcpsaft::epcpsaft_options;
 use crate::error::PyFeosError;
 use crate::parameter::PyParameters;
 use feos::epcpsaft::{
-    EPcpSaft, EPcpSaftAD, EPcpSaftParameter, ElectrolyteDerivatives,
+    ElectrolyteDerivatives, ElectrolytePcpSaft, ElectrolytePcpSaftAD, ElectrolytePcpSaftParameter,
     electrolyte_properties_derivatives,
 };
 use feos_core::ad::ReactionEquilibrium;
@@ -18,9 +18,9 @@ use quantity::{KELVIN, MOL, PASCAL};
 use rayon::prelude::*;
 use std::sync::Arc;
 
-fn parse_parameter(name: &str, index: &[usize]) -> PyResult<EPcpSaftParameter> {
-    use EPcpSaftParameter::*;
-    let one = |f: fn(usize) -> EPcpSaftParameter| match index {
+fn parse_parameter(name: &str, index: &[usize]) -> PyResult<ElectrolytePcpSaftParameter> {
+    use ElectrolytePcpSaftParameter::*;
+    let one = |f: fn(usize) -> ElectrolytePcpSaftParameter| match index {
         [i] => Ok(f(*i)),
         _ => Err(PyValueError::new_err(format!(
             "parameter `{name}` needs one component index"
@@ -175,13 +175,14 @@ impl PyPropertyAD {
             permittivity_offset_component,
         )?;
         let parameters = parameters.try_convert()?;
-        let model =
-            Arc::new(EPcpSaft::with_options(parameters, options).map_err(PyFeosError::from)?);
+        let model = Arc::new(
+            ElectrolytePcpSaft::with_options(parameters, options).map_err(PyFeosError::from)?,
+        );
         let derivatives = derivatives
             .iter()
             .map(|(name, index)| parse_parameter(name, index))
             .collect::<PyResult<Vec<_>>>()?;
-        EPcpSaftAD::new(model.clone())
+        ElectrolytePcpSaftAD::new(model.clone())
             .check_derivatives(&derivatives)
             .map_err(|e| PyValueError::new_err(e.to_string()))?;
 

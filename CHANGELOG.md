@@ -6,7 +6,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Added
-- Added the ePCP-SAFT equation of state (feature `epcpsaft`): PCP-SAFT with ion-ion contributions (Debye-Hückel, mean spherical approximation, BiDH, BiMSA), a Born contribution and the permittivity model of Rueben et al. (2024); `EquationOfState.epcpsaft` and `State.permittivity` in Python.
+- Added the ePCP-SAFT equation of state (`ElectrolytePcpSaft`, feature `epcpsaft`): PCP-SAFT with ion-ion contributions (Debye-Hückel, mean spherical approximation, BiDH, BiMSA), a Born contribution and the permittivity model of Rueben et al. (2024); `EquationOfState.epcpsaft` and `State.permittivity` in Python; parameter file `parameters/epcpsaft/esper2023_w_permittivity_added.json`.
 - Added properties of electrolyte solutions relative to the pure solvent, optionally with reaction equilibria (`ElectrolyteProperties`), and `Property.electrolyte_properties_derivatives` with derivatives with respect to the ePCP-SAFT parameters in Python.
 
 ### Changed

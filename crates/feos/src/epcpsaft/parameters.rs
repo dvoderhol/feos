@@ -25,7 +25,7 @@ pub enum PermittivityRecord {
 /// ePCP-SAFT pure-component parameters.
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(deny_unknown_fields)]
-pub struct EPcpSaftRecord {
+pub struct ElectrolytePcpSaftRecord {
     /// Segment number
     pub m: f64,
     /// Segment diameter in units of Angstrom
@@ -58,7 +58,7 @@ pub struct EPcpSaftRecord {
     thermal_conductivity: Option<[f64; 4]>,
 }
 
-impl FromSegments for EPcpSaftRecord {
+impl FromSegments for ElectrolytePcpSaftRecord {
     fn from_segments(segments: &[(Self, f64)]) -> FeosResult<Self> {
         let mut m = 0.0;
         let mut sigma3 = 0.0;
@@ -145,7 +145,7 @@ impl FromSegments for EPcpSaftRecord {
     }
 }
 
-impl EPcpSaftRecord {
+impl ElectrolytePcpSaftRecord {
     #[expect(clippy::too_many_arguments)]
     pub fn new(
         m: f64,
@@ -158,8 +158,8 @@ impl EPcpSaftRecord {
         viscosity: Option<[f64; 4]>,
         diffusion: Option<[f64; 5]>,
         thermal_conductivity: Option<[f64; 4]>,
-    ) -> EPcpSaftRecord {
-        EPcpSaftRecord {
+    ) -> ElectrolytePcpSaftRecord {
+        ElectrolytePcpSaftRecord {
             m,
             sigma,
             epsilon_k,
@@ -176,14 +176,14 @@ impl EPcpSaftRecord {
 
 /// Association parameters for the ePCP-SAFT equation of state.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
-pub struct EPcpSaftAssociationRecord {
+pub struct ElectrolytePcpSaftAssociationRecord {
     /// Association volume parameter
     pub kappa_ab: f64,
     /// Association energy parameter in units of Kelvin
     pub epsilon_k_ab: f64,
 }
 
-impl EPcpSaftAssociationRecord {
+impl ElectrolytePcpSaftAssociationRecord {
     pub fn new(kappa_ab: f64, epsilon_k_ab: f64) -> Self {
         Self {
             kappa_ab,
@@ -192,10 +192,10 @@ impl EPcpSaftAssociationRecord {
     }
 }
 
-impl CombiningRule<EPcpSaftRecord> for EPcpSaftAssociationRecord {
+impl CombiningRule<ElectrolytePcpSaftRecord> for ElectrolytePcpSaftAssociationRecord {
     fn combining_rule(
-        _: &EPcpSaftRecord,
-        _: &EPcpSaftRecord,
+        _: &ElectrolytePcpSaftRecord,
+        _: &ElectrolytePcpSaftRecord,
         parameters_i: &Self,
         parameters_j: &Self,
     ) -> Self {
@@ -210,7 +210,7 @@ impl CombiningRule<EPcpSaftRecord> for EPcpSaftAssociationRecord {
 
 /// ePCP-SAFT binary interaction parameters.
 #[derive(Serialize, Deserialize, Clone, Copy, Default)]
-pub struct EPcpSaftBinaryRecord {
+pub struct ElectrolytePcpSaftBinaryRecord {
     /// Binary dispersion interaction parameter
     pub k_ij: f64,
     /// Ion pairing of a cation and an anion (variants BiDH and BiMSA): natural logarithm of the factor of the
@@ -221,7 +221,7 @@ pub struct EPcpSaftBinaryRecord {
     pub ion_pairing: f64,
 }
 
-impl EPcpSaftBinaryRecord {
+impl ElectrolytePcpSaftBinaryRecord {
     pub fn new(k_ij: f64) -> Self {
         Self {
             k_ij,
@@ -230,7 +230,7 @@ impl EPcpSaftBinaryRecord {
     }
 }
 
-impl FromSegmentsBinary for EPcpSaftBinaryRecord {
+impl FromSegmentsBinary for ElectrolytePcpSaftBinaryRecord {
     fn from_segments_binary(segments: &[(Self, f64, f64)]) -> FeosResult<Self> {
         let (k_ij, pairing, n) =
             segments
@@ -247,8 +247,11 @@ impl FromSegmentsBinary for EPcpSaftBinaryRecord {
 }
 
 /// Parameter set required for the ePCP-SAFT equation of state.
-pub type EPcpSaftParameters =
-    Parameters<EPcpSaftRecord, EPcpSaftBinaryRecord, EPcpSaftAssociationRecord>;
+pub type ElectrolytePcpSaftParameters = Parameters<
+    ElectrolytePcpSaftRecord,
+    ElectrolytePcpSaftBinaryRecord,
+    ElectrolytePcpSaftAssociationRecord,
+>;
 
 /// The ePCP-SAFT parameters in an easier accessible format.
 ///
@@ -256,7 +259,7 @@ pub type EPcpSaftParameters =
 /// with respect to model parameters). `m` to `shell_factor` are the adjustable parameters,
 /// `mu2` to `e_k_ij` are derived from them, the remaining fields (and the `permittivity_offset` fields) describe the structure.
 #[derive(Clone, Debug)]
-pub struct EPcpSaftPars<D = f64> {
+pub struct ElectrolytePcpSaftPars<D = f64> {
     pub m: DVector<D>,
     pub sigma: DVector<D>,
     pub epsilon_k: DVector<D>,
@@ -302,8 +305,8 @@ pub struct EPcpSaftPars<D = f64> {
     pub thermal_conductivity: Option<DMatrix<f64>>,
 }
 
-impl EPcpSaftPars {
-    pub fn new(parameters: &EPcpSaftParameters) -> FeosResult<Self> {
+impl ElectrolytePcpSaftPars {
+    pub fn new(parameters: &ElectrolytePcpSaftParameters) -> FeosResult<Self> {
         let n = parameters.pure.len();
 
         let [m, sigma, epsilon_k, mu, q, z] =
@@ -419,7 +422,7 @@ impl EPcpSaftPars {
     }
 }
 
-impl<D: DualNum<Primitive = f64> + Copy> EPcpSaftPars<D> {
+impl<D: DualNum<Primitive = f64> + Copy> ElectrolytePcpSaftPars<D> {
     /// Parameters from the adjustable parameters; the structure is taken from `structure`.
     #[expect(clippy::too_many_arguments)]
     fn derive<D0>(
@@ -434,7 +437,7 @@ impl<D: DualNum<Primitive = f64> + Copy> EPcpSaftPars<D> {
         born_delta: [D; 2],
         dh_delta: [D; 2],
         shell_factor: D,
-        structure: EPcpSaftPars<D0>,
+        structure: ElectrolytePcpSaftPars<D0>,
     ) -> Self {
         let n = m.len();
         let z = &structure.z;
@@ -503,9 +506,9 @@ impl<D: DualNum<Primitive = f64> + Copy> EPcpSaftPars<D> {
     pub fn map<D2: DualNum<Primitive = f64> + Copy>(
         &self,
         f: impl Fn(D) -> D2,
-    ) -> EPcpSaftPars<D2> {
+    ) -> ElectrolytePcpSaftPars<D2> {
         let v = |x: &DVector<D>| x.map(&f);
-        EPcpSaftPars::derive(
+        ElectrolytePcpSaftPars::derive(
             v(&self.m),
             v(&self.sigma),
             v(&self.epsilon_k),
@@ -525,10 +528,10 @@ impl<D: DualNum<Primitive = f64> + Copy> EPcpSaftPars<D> {
 #[cfg(test)]
 pub mod utils {
     use super::*;
-    use crate::epcpsaft::EPcpSaft;
+    use crate::epcpsaft::ElectrolytePcpSaft;
     use feos_core::parameter::{BinarySegmentRecord, ChemicalRecord, PureRecord, SegmentRecord};
 
-    pub fn propane_parameters() -> EPcpSaft {
+    pub fn propane_parameters() -> ElectrolytePcpSaft {
         let propane_json = r#"
             {
                 "identifier": {
@@ -547,12 +550,15 @@ pub mod utils {
                 "diffusion": [-0.675163251512047, 0.3212017677695878, 0.100175249144429, 0.0, 0.0],
                 "molarweight": 44.0962
             }"#;
-        let propane_record: PureRecord<EPcpSaftRecord, EPcpSaftAssociationRecord> =
-            serde_json::from_str(propane_json).expect("Unable to parse json.");
-        EPcpSaft::new(EPcpSaftParameters::new_pure(propane_record).unwrap()).unwrap()
+        let propane_record: PureRecord<
+            ElectrolytePcpSaftRecord,
+            ElectrolytePcpSaftAssociationRecord,
+        > = serde_json::from_str(propane_json).expect("Unable to parse json.");
+        ElectrolytePcpSaft::new(ElectrolytePcpSaftParameters::new_pure(propane_record).unwrap())
+            .unwrap()
     }
 
-    pub fn carbon_dioxide_parameters() -> EPcpSaftPars {
+    pub fn carbon_dioxide_parameters() -> ElectrolytePcpSaftPars {
         let co2_json = r#"
         {
             "identifier": {
@@ -569,12 +575,13 @@ pub mod utils {
             "epsilon_k": 163.333,
             "q": 4.4
         }"#;
-        let co2_record: PureRecord<EPcpSaftRecord, EPcpSaftAssociationRecord> =
+        let co2_record: PureRecord<ElectrolytePcpSaftRecord, ElectrolytePcpSaftAssociationRecord> =
             serde_json::from_str(co2_json).expect("Unable to parse json.");
-        EPcpSaftPars::new(&EPcpSaftParameters::new_pure(co2_record).unwrap()).unwrap()
+        ElectrolytePcpSaftPars::new(&ElectrolytePcpSaftParameters::new_pure(co2_record).unwrap())
+            .unwrap()
     }
 
-    pub fn butane_parameters() -> EPcpSaft {
+    pub fn butane_parameters() -> ElectrolytePcpSaft {
         let butane_json = r#"
             {
                 "identifier": {
@@ -590,12 +597,15 @@ pub mod utils {
                 "epsilon_k": 222.8774,
                 "molarweight": 58.123
             }"#;
-        let butane_record: PureRecord<EPcpSaftRecord, EPcpSaftAssociationRecord> =
-            serde_json::from_str(butane_json).expect("Unable to parse json.");
-        EPcpSaft::new(EPcpSaftParameters::new_pure(butane_record).unwrap()).unwrap()
+        let butane_record: PureRecord<
+            ElectrolytePcpSaftRecord,
+            ElectrolytePcpSaftAssociationRecord,
+        > = serde_json::from_str(butane_json).expect("Unable to parse json.");
+        ElectrolytePcpSaft::new(ElectrolytePcpSaftParameters::new_pure(butane_record).unwrap())
+            .unwrap()
     }
 
-    pub fn nonane_parameters() -> EPcpSaft {
+    pub fn nonane_parameters() -> ElectrolytePcpSaft {
         let nonane_json = r#"
             {
                 "identifier": {
@@ -617,12 +627,15 @@ pub mod utils {
                     -0.1222
                 ]
             }"#;
-        let nonane_record: PureRecord<EPcpSaftRecord, EPcpSaftAssociationRecord> =
-            serde_json::from_str(nonane_json).expect("Unable to parse json.");
-        EPcpSaft::new(EPcpSaftParameters::new_pure(nonane_record).unwrap()).unwrap()
+        let nonane_record: PureRecord<
+            ElectrolytePcpSaftRecord,
+            ElectrolytePcpSaftAssociationRecord,
+        > = serde_json::from_str(nonane_json).expect("Unable to parse json.");
+        ElectrolytePcpSaft::new(ElectrolytePcpSaftParameters::new_pure(nonane_record).unwrap())
+            .unwrap()
     }
 
-    pub fn dme_parameters() -> EPcpSaftPars {
+    pub fn dme_parameters() -> ElectrolytePcpSaftPars {
         let dme_json = r#"
             {
                 "identifier": {
@@ -639,13 +652,14 @@ pub mod utils {
                 "mu": 1.3,
                 "molarweight": 46.0688
             }"#;
-        let dme_record: PureRecord<EPcpSaftRecord, EPcpSaftAssociationRecord> =
+        let dme_record: PureRecord<ElectrolytePcpSaftRecord, ElectrolytePcpSaftAssociationRecord> =
             serde_json::from_str(dme_json).expect("Unable to parse json.");
-        EPcpSaftPars::new(&EPcpSaftParameters::new_pure(dme_record).unwrap()).unwrap()
+        ElectrolytePcpSaftPars::new(&ElectrolytePcpSaftParameters::new_pure(dme_record).unwrap())
+            .unwrap()
     }
 
     #[expect(dead_code)]
-    pub fn water_parameters(na: f64) -> EPcpSaftParameters {
+    pub fn water_parameters(na: f64) -> ElectrolytePcpSaftParameters {
         let water_json = r#"
             {
                 "identifier": {
@@ -669,13 +683,15 @@ pub mod utils {
                     }
                 ]
             }"#;
-        let mut water_record: PureRecord<EPcpSaftRecord, EPcpSaftAssociationRecord> =
-            serde_json::from_str(water_json).expect("Unable to parse json.");
+        let mut water_record: PureRecord<
+            ElectrolytePcpSaftRecord,
+            ElectrolytePcpSaftAssociationRecord,
+        > = serde_json::from_str(water_json).expect("Unable to parse json.");
         water_record.association_sites[0].na = na;
-        EPcpSaftParameters::new_pure(water_record).unwrap()
+        ElectrolytePcpSaftParameters::new_pure(water_record).unwrap()
     }
 
-    pub fn dme_co2_parameters() -> EPcpSaftPars {
+    pub fn dme_co2_parameters() -> ElectrolytePcpSaftPars {
         let binary_json = r#"[
             {
                 "identifier": {
@@ -708,13 +724,17 @@ pub mod utils {
                 "q": 4.4
             }
         ]"#;
-        let binary_record: [PureRecord<EPcpSaftRecord, EPcpSaftAssociationRecord>; 2] =
-            serde_json::from_str(binary_json).expect("Unable to parse json.");
-        EPcpSaftPars::new(&EPcpSaftParameters::new_binary(binary_record, None, vec![]).unwrap())
-            .unwrap()
+        let binary_record: [PureRecord<
+            ElectrolytePcpSaftRecord,
+            ElectrolytePcpSaftAssociationRecord,
+        >; 2] = serde_json::from_str(binary_json).expect("Unable to parse json.");
+        ElectrolytePcpSaftPars::new(
+            &ElectrolytePcpSaftParameters::new_binary(binary_record, None, vec![]).unwrap(),
+        )
+        .unwrap()
     }
 
-    pub fn propane_butane_parameters() -> EPcpSaft {
+    pub fn propane_butane_parameters() -> ElectrolytePcpSaft {
         let binary_json = r#"[
             {
                 "identifier": {
@@ -750,12 +770,17 @@ pub mod utils {
                 "molarweight": 58.123
             }
         ]"#;
-        let binary_record: [PureRecord<EPcpSaftRecord, EPcpSaftAssociationRecord>; 2] =
-            serde_json::from_str(binary_json).expect("Unable to parse json.");
-        EPcpSaft::new(EPcpSaftParameters::new_binary(binary_record, None, vec![]).unwrap()).unwrap()
+        let binary_record: [PureRecord<
+            ElectrolytePcpSaftRecord,
+            ElectrolytePcpSaftAssociationRecord,
+        >; 2] = serde_json::from_str(binary_json).expect("Unable to parse json.");
+        ElectrolytePcpSaft::new(
+            ElectrolytePcpSaftParameters::new_binary(binary_record, None, vec![]).unwrap(),
+        )
+        .unwrap()
     }
 
-    pub fn nonane_heptane_parameters() -> EPcpSaft {
+    pub fn nonane_heptane_parameters() -> ElectrolytePcpSaft {
         let binary_json = r#"[
             {
                 "identifier": {
@@ -798,19 +823,25 @@ pub mod utils {
                 ]
             }
         ]"#;
-        let binary_record: [PureRecord<EPcpSaftRecord, EPcpSaftAssociationRecord>; 2] =
-            serde_json::from_str(binary_json).expect("Unable to parse json.");
-        EPcpSaft::new(EPcpSaftParameters::new_binary(binary_record, None, vec![]).unwrap()).unwrap()
+        let binary_record: [PureRecord<
+            ElectrolytePcpSaftRecord,
+            ElectrolytePcpSaftAssociationRecord,
+        >; 2] = serde_json::from_str(binary_json).expect("Unable to parse json.");
+        ElectrolytePcpSaft::new(
+            ElectrolytePcpSaftParameters::new_binary(binary_record, None, vec![]).unwrap(),
+        )
+        .unwrap()
     }
 
     /// Water (Esper et al. 2023 with the permittivity parameters of
-    /// parameters/epcpsaft/esper2023.json), Na+ and Cl- (sigma, epsilon_k of Held et al. 2014;
+    /// parameters/epcpsaft/esper2023_w_permittivity_added.json), Na+ and Cl- (sigma, epsilon_k of Held et al. 2014;
     /// permittivity parameters of the ions are arbitrary test values).
-    pub fn water_nacl_parameters() -> EPcpSaftParameters {
-        EPcpSaftParameters::new(water_nacl_records(), vec![]).unwrap()
+    pub fn water_nacl_parameters() -> ElectrolytePcpSaftParameters {
+        ElectrolytePcpSaftParameters::new(water_nacl_records(), vec![]).unwrap()
     }
 
-    pub fn water_nacl_records() -> Vec<PureRecord<EPcpSaftRecord, EPcpSaftAssociationRecord>> {
+    pub fn water_nacl_records()
+    -> Vec<PureRecord<ElectrolytePcpSaftRecord, ElectrolytePcpSaftAssociationRecord>> {
         let json = r#"[
             {
                 "identifier": {"name": "water", "cas": "7732-18-5"},
@@ -845,7 +876,7 @@ pub mod utils {
 
     /// water, H+, SO4 2-, HSO4- (ion parameters for tests only)
     pub fn water_sulfuric_acid_records()
-    -> Vec<PureRecord<EPcpSaftRecord, EPcpSaftAssociationRecord>> {
+    -> Vec<PureRecord<ElectrolytePcpSaftRecord, ElectrolytePcpSaftAssociationRecord>> {
         let json = r#"[
             {
                 "identifier": {"name": "water", "cas": "7732-18-5"},
@@ -907,14 +938,14 @@ pub mod utils {
                 BinarySegmentRecord::new(
                     id1.into(),
                     id2.into(),
-                    Some(EPcpSaftBinaryRecord {
+                    Some(ElectrolytePcpSaftBinaryRecord {
                         k_ij,
                         ion_pairing: 0.0,
                     }),
                 )
             })
             .collect();
-        let params = EPcpSaftParameters::from_segments(
+        let params = ElectrolytePcpSaftParameters::from_segments(
             vec![propane, ethanol],
             &segment_records,
             Some(&binary_segment_records),
@@ -945,7 +976,7 @@ pub mod utils {
                     }
                 ]
             }"#;
-        let record1: PureRecord<EPcpSaftRecord, EPcpSaftAssociationRecord> =
+        let record1: PureRecord<ElectrolytePcpSaftRecord, ElectrolytePcpSaftAssociationRecord> =
             serde_json::from_str(json1)?;
 
         let json2 = r#"
@@ -972,7 +1003,7 @@ pub mod utils {
                     }
                 ]
             }"#;
-        let record2: PureRecord<EPcpSaftRecord, EPcpSaftAssociationRecord> =
+        let record2: PureRecord<ElectrolytePcpSaftRecord, ElectrolytePcpSaftAssociationRecord> =
             serde_json::from_str(json2)?;
 
         // println!("{record1}");

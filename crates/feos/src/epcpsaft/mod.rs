@@ -8,12 +8,13 @@ mod eos;
 pub(crate) mod parameters;
 
 pub use eos::{
-    BornDiameter, DQVariants, ELECTROLYTE_GRADIENT_CHUNK, EPcpSaft, EPcpSaftAD, EPcpSaftOptions,
-    EPcpSaftParameter, EPcpSaftVariants, ElectrolyteDerivatives, MsaPacking, PairingConstant,
+    BornDiameter, DQVariants, ELECTROLYTE_GRADIENT_CHUNK, ElectrolyteDerivatives,
+    ElectrolytePcpSaft, ElectrolytePcpSaftAD, ElectrolytePcpSaftOptions,
+    ElectrolytePcpSaftParameter, ElectrolytePcpSaftVariants, MsaPacking, PairingConstant,
     ValueGradient, electrolyte_properties_derivatives,
 };
-pub use parameters::EPcpSaftPars;
+pub use parameters::ElectrolytePcpSaftPars;
 pub use parameters::{
-    EPcpSaftAssociationRecord, EPcpSaftBinaryRecord, EPcpSaftParameters, EPcpSaftRecord,
-    PermittivityRecord,
+    ElectrolytePcpSaftAssociationRecord, ElectrolytePcpSaftBinaryRecord,
+    ElectrolytePcpSaftParameters, ElectrolytePcpSaftRecord, PermittivityRecord,
 };

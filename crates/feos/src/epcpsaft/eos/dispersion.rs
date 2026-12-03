@@ -1,4 +1,4 @@
-use super::EPcpSaftPars;
+use super::ElectrolytePcpSaftPars;
 use feos_core::StateHD;
 use num_dual::DualNum;
 use std::f64::consts::PI;
@@ -64,7 +64,7 @@ impl Dispersion {
     /// `eta` is the packing fraction $\zeta_3$, shared with the other contributions.
     pub fn helmholtz_energy_density<D: DualNum<Primitive = f64> + Copy>(
         &self,
-        parameters: &EPcpSaftPars<D>,
+        parameters: &ElectrolytePcpSaftPars<D>,
         state: &StateHD<D>,
         eta: D,
     ) -> D {
@@ -127,7 +127,7 @@ pub(crate) mod tests {
     use approx::assert_relative_eq;
     use nalgebra::dvector;
 
-    pub(crate) fn a_disp(p: &EPcpSaftPars, s: &StateHD<f64>) -> f64 {
+    pub(crate) fn a_disp(p: &ElectrolytePcpSaftPars, s: &StateHD<f64>) -> f64 {
         let (_, zeta, _) = super::super::hard_sphere_and_properties(p, s);
         Dispersion.helmholtz_energy_density(p, s, zeta[3])
     }

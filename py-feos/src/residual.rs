@@ -36,7 +36,7 @@ pub enum ResidualModel {
 
     #[cfg(feature = "epcpsaft")]
     #[implement(molar_weight, parameter_info, entropy_scaling)]
-    EPcpSaft(feos::epcpsaft::EPcpSaft),
+    ElectrolytePcpSaft(feos::epcpsaft::ElectrolytePcpSaft),
 
     #[cfg(feature = "gc_pcsaft")]
     #[implement(molar_weight)]

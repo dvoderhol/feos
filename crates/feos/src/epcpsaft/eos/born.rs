@@ -1,4 +1,4 @@
-use crate::epcpsaft::parameters::EPcpSaftPars;
+use crate::epcpsaft::parameters::ElectrolytePcpSaftPars;
 use feos_core::StateHD;
 use nalgebra::DVector;
 use num_dual::DualNum;
@@ -16,7 +16,7 @@ impl Born {
     /// with lambda_B = e^2 / (4 pi eps_0 eps_r kB T), i.e. -e^2 / (4 pi eps_0 kB T) (1 - 1/eps_r) sum_i rho_i z_i^2 / d_Born,i.
     pub fn helmholtz_energy_density<D: DualNum<Primitive = f64> + Copy>(
         &self,
-        parameters: &EPcpSaftPars<D>,
+        parameters: &ElectrolytePcpSaftPars<D>,
         state: &StateHD<D>,
         born_diameter: &DVector<D>,
         bjerrum_length: D,

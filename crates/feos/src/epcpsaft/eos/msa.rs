@@ -1,4 +1,4 @@
-use crate::epcpsaft::parameters::EPcpSaftPars;
+use crate::epcpsaft::parameters::ElectrolytePcpSaftPars;
 use feos_core::StateHD;
 use nalgebra::DVector;
 use num_dual::{Dual, DualNum};
@@ -40,7 +40,7 @@ impl Msa {
     /// densities, diameters `diameter` and Bjerrum length `bjerrum_length`.
     pub fn helmholtz_energy_density<D: DualNum<Primitive = f64> + Copy>(
         &self,
-        parameters: &EPcpSaftPars<D>,
+        parameters: &ElectrolytePcpSaftPars<D>,
         state: &StateHD<D>,
         diameter: &DVector<D>,
         bjerrum_length: D,
@@ -77,7 +77,7 @@ impl Msa {
 /// ([MsaPacking::Total]).
 pub(super) fn packing_term<D: DualNum<Primitive = f64> + Copy>(
     packing: MsaPacking,
-    p: &EPcpSaftPars<D>,
+    p: &ElectrolytePcpSaftPars<D>,
     state: &StateHD<D>,
     diameter: &DVector<D>,
 ) -> D {

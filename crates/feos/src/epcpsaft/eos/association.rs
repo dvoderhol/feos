@@ -2,8 +2,8 @@
 //!
 //! Same equations and solution procedure as `crate::association` (analytic solutions for one
 //! site type, Newton iteration of Michelsen (2006) for cross association); the association
-//! strength is evaluated with the parameters in `EPcpSaftPars<D>`.
-use crate::epcpsaft::parameters::{EPcpSaftAssociationRecord, EPcpSaftPars};
+//! strength is evaluated with the parameters in `ElectrolytePcpSaftPars<D>`.
+use crate::epcpsaft::parameters::{ElectrolytePcpSaftAssociationRecord, ElectrolytePcpSaftPars};
 use feos_core::parameter::{AssociationParameters, AssociationSite, BinaryParameters};
 use feos_core::{FeosError, FeosResult, StateHD};
 use nalgebra::{DMatrix, DVector};
@@ -23,11 +23,11 @@ impl Association {
 
     /// Association strength matrix: g_HS(d_ij) (exp(eps_AB/kT) - 1) kappa_AB (sigma_i sigma_j)^1.5
     fn association_strength<D: DualNum<Primitive = f64> + Copy>(
-        p: &EPcpSaftPars<D>,
+        p: &ElectrolytePcpSaftPars<D>,
         state: &StateHD<D>,
         diameter: &DVector<D>,
         (sites1, sites2): (&[AssociationSite], &[AssociationSite]),
-        association_parameters: &[BinaryParameters<EPcpSaftAssociationRecord, ()>],
+        association_parameters: &[BinaryParameters<ElectrolytePcpSaftAssociationRecord, ()>],
     ) -> DMatrix<D> {
         let mut delta = DMatrix::zeros(sites1.len(), sites2.len());
         if sites1.len() * sites2.len() == 0 {
@@ -56,8 +56,8 @@ impl Association {
 
     pub fn helmholtz_energy_density<D: DualNum<Primitive = f64> + Copy>(
         &self,
-        p: &EPcpSaftPars<D>,
-        a: &AssociationParameters<EPcpSaftAssociationRecord>,
+        p: &ElectrolytePcpSaftPars<D>,
+        a: &AssociationParameters<ElectrolytePcpSaftAssociationRecord>,
         state: &StateHD<D>,
         diameter: &DVector<D>,
     ) -> D {
