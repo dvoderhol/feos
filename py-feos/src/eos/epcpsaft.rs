@@ -39,6 +39,7 @@ pub(crate) fn epcpsaft_options(
     born_diameter: &str,
     dh_delta_cation: f64,
     dh_delta_anion: f64,
+    dh_delta_charge_scaling: bool,
     ion_pairing_constant: &str,
     ion_pairing_shell: f64,
     bidh_dipole_factor: f64,
@@ -101,6 +102,7 @@ pub(crate) fn epcpsaft_options(
         born_diameter,
         dh_delta_cation,
         dh_delta_anion,
+        dh_delta_charge_scaling,
         ion_pairing_constant,
         bidh_dipole_factor,
         permittivity_offset: offset,
@@ -159,6 +161,9 @@ impl PyEquationOfState {
     /// dh_delta_anion : float, optional
     ///     Correction added to the diameter of all anions in the Debye-Hückel term of the variants "dh"
     ///     and "bidh" (in Angstrom; in "bidh" not in the contact distance of the ion pairs). Defaults to 0.
+    /// dh_delta_charge_scaling : bool, optional
+    ///     Multiply `dh_delta_cation` and `dh_delta_anion` by the charge number |z_i| of each ion.
+    ///     Defaults to False.
     /// ion_pairing_constant : "bjerrum" | "ebeling" | "shell", optional
     ///     Association constant of the ion pairs of the variants "bidh" and "bimsa": Bjerrum
     ///     (zero below l_B |z_i z_j| / d_ij = 2), Ebeling (analytic), or the Bjerrum integral over the
@@ -188,7 +193,7 @@ impl PyEquationOfState {
     ///     states.
     #[staticmethod]
     #[pyo3(
-        signature = (parameters, max_eta=0.5, max_iter_cross_assoc=50, tol_cross_assoc=1e-10, dq_variant="dq35", epcpsaft_variant="dh", msa_packing="ions", born_delta_cation=0.0, born_delta_anion=0.0, born_diameter="hs", dh_delta_cation=0.0, dh_delta_anion=0.0, ion_pairing_constant="shell", ion_pairing_shell=1.034, bidh_dipole_factor=0.25, permittivity_offset=vec![], permittivity_offset_density=vec![], permittivity_offset_component=0)
+        signature = (parameters, max_eta=0.5, max_iter_cross_assoc=50, tol_cross_assoc=1e-10, dq_variant="dq35", epcpsaft_variant="dh", msa_packing="ions", born_delta_cation=0.0, born_delta_anion=0.0, born_diameter="hs", dh_delta_cation=0.0, dh_delta_anion=0.0, dh_delta_charge_scaling=false, ion_pairing_constant="shell", ion_pairing_shell=1.034, bidh_dipole_factor=0.25, permittivity_offset=vec![], permittivity_offset_density=vec![], permittivity_offset_component=0)
     )]
     #[expect(clippy::too_many_arguments)]
     pub fn epcpsaft(
@@ -204,6 +209,7 @@ impl PyEquationOfState {
         born_diameter: &str,
         dh_delta_cation: f64,
         dh_delta_anion: f64,
+        dh_delta_charge_scaling: bool,
         ion_pairing_constant: &str,
         ion_pairing_shell: f64,
         bidh_dipole_factor: f64,
@@ -223,6 +229,7 @@ impl PyEquationOfState {
             born_diameter,
             dh_delta_cation,
             dh_delta_anion,
+            dh_delta_charge_scaling,
             ion_pairing_constant,
             ion_pairing_shell,
             bidh_dipole_factor,

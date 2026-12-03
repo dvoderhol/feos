@@ -86,6 +86,8 @@ pub struct ElectrolytePcpSaftOptions {
     /// Correction added to the diameter of all anions in the Debye-Hückel term (variants DebyeHueckel and BiDH; in
     /// BiDH not in the contact distance of the ion pairs; Angstrom)
     pub dh_delta_anion: f64,
+    /// Multiply the corrections `dh_delta_cation` and `dh_delta_anion` by the charge number |z_i| of each ion
+    pub dh_delta_charge_scaling: bool,
     /// Association constant of the ion pairs (variants BiDH and BiMSA); the value of
     /// [PairingConstant::Shell] is the initial binding distance factor θ (adjustable parameter `shell_factor`)
     pub ion_pairing_constant: PairingConstant,
@@ -115,6 +117,7 @@ impl Default for ElectrolytePcpSaftOptions {
             born_diameter: BornDiameter::HardSphere,
             dh_delta_cation: 0.0,
             dh_delta_anion: 0.0,
+            dh_delta_charge_scaling: false,
             ion_pairing_constant: PairingConstant::default(),
             bidh_dipole_factor: 0.25,
             permittivity_offset: [0.0; 12],
@@ -177,6 +180,7 @@ impl ElectrolytePcpSaft {
         params.permittivity_offset_density = options.permittivity_offset_density;
         params.permittivity_offset_component = options.permittivity_offset_component;
         params.born_sigma = options.born_diameter == BornDiameter::Sigma;
+        params.dh_charge_scaling = options.dh_delta_charge_scaling;
         let hard_chain = params.m.iter().any(|m| (m - 1.0).abs() > 1e-15);
 
         let dipole = params.ndipole > 0;
@@ -376,15 +380,20 @@ impl<D: DualNum<Primitive = f64> + Copy> ElectrolytePcpSaftPars<D> {
         zeta
     }
 
-    /// Debye-Hückel diameter: hard-sphere diameter plus `dh_delta[0]` (cations) or `dh_delta[1]` (anions; variants
-    /// DebyeHueckel and BiDH).
+    /// Debye-Hückel diameter: hard-sphere diameter plus `dh_delta[0]` (cations) or `dh_delta[1]` (anions), times
+    /// |z_i| if `dh_charge_scaling` (variants DebyeHueckel and BiDH).
     pub fn dh_diameter(&self, temperature: D) -> DVector<D> {
         let mut d = self.diameter(temperature);
         for &i in &self.ionic_comp {
-            d[i] += if self.z[i] > 0.0 {
+            let delta = if self.z[i] > 0.0 {
                 self.dh_delta[0]
             } else {
                 self.dh_delta[1]
+            };
+            d[i] += if self.dh_charge_scaling {
+                delta * self.z[i].abs()
+            } else {
+                delta
             };
         }
         d
@@ -951,7 +960,9 @@ mod tests {
 #[cfg(test)]
 mod tests_electrolyte {
     use super::*;
-    use crate::epcpsaft::parameters::utils::{water_nacl_parameters, water_nacl_records};
+    use crate::epcpsaft::parameters::utils::{
+        water_nacl_parameters, water_nacl_records, water_sulfuric_acid_records,
+    };
     use crate::epcpsaft::{ElectrolytePcpSaftAssociationRecord, ElectrolytePcpSaftRecord};
     use approx::assert_relative_eq;
     #[cfg(feature = "pcsaft")]
@@ -1193,7 +1204,8 @@ mod tests_electrolyte {
     }
 
     /// The Debye-Hückel diameter is the hard-sphere diameter plus `dh_delta_cation` (cations) or
-    /// `dh_delta_anion` (anions); the solvent diameter is not shifted.
+    /// `dh_delta_anion` (anions), times |z_i| with `dh_delta_charge_scaling`; the solvent diameter
+    /// is not shifted.
     #[test]
     fn dh_diameter_shifts() -> FeosResult<()> {
         let options = ElectrolytePcpSaftOptions {
@@ -1208,6 +1220,21 @@ mod tests_electrolyte {
         assert_eq!(d_dh[0], d[0]);
         for i in 1..3 {
             let delta = if eos.params.z[i] > 0.0 { 0.3 } else { 0.5 };
+            assert_relative_eq!(d_dh[i], d[i] + delta, max_relative = 1e-14);
+        }
+        // with charge scaling: shift times |z_i| (H+, SO4 2-, HSO4-)
+        let options = ElectrolytePcpSaftOptions {
+            dh_delta_charge_scaling: true,
+            ..options
+        };
+        let eos = ElectrolytePcpSaft::with_options(
+            ElectrolytePcpSaftParameters::new(water_sulfuric_acid_records(), vec![])?,
+            options,
+        )?;
+        let d = eos.params.diameter(298.15);
+        let d_dh = eos.params.dh_diameter(298.15);
+        assert_eq!(d_dh[0], d[0]);
+        for (i, delta) in [(1, 0.3), (2, 2.0 * 0.5), (3, 0.5)] {
             assert_relative_eq!(d_dh[i], d[i] + delta, max_relative = 1e-14);
         }
         Ok(())

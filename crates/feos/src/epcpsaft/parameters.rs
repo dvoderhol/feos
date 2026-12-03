@@ -288,6 +288,8 @@ pub struct ElectrolytePcpSaftPars<D = f64> {
     pub permittivity_offset_component: usize,
     /// base of the Born diameter of the ions: `sigma` if true, hard-sphere diameter otherwise
     pub born_sigma: bool,
+    /// Debye-Hückel diameter shifts multiplied by |z_i|
+    pub dh_charge_scaling: bool,
     pub mu2: DVector<D>,
     pub q2: DVector<D>,
     pub sigma_ij: DMatrix<D>,
@@ -402,6 +404,7 @@ impl ElectrolytePcpSaftPars {
                 permittivity_offset_density: [0.0; 12],
                 permittivity_offset_component: 0,
                 born_sigma: false,
+                dh_charge_scaling: false,
                 mu2: DVector::zeros(0),
                 q2: DVector::zeros(0),
                 sigma_ij: DMatrix::zeros(0, 0),
@@ -484,6 +487,7 @@ impl<D: DualNum<Primitive = f64> + Copy> ElectrolytePcpSaftPars<D> {
             permittivity_offset_density: structure.permittivity_offset_density,
             permittivity_offset_component: structure.permittivity_offset_component,
             born_sigma: structure.born_sigma,
+            dh_charge_scaling: structure.dh_charge_scaling,
             mu2,
             q2,
             sigma_ij,
