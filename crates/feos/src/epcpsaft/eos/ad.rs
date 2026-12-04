@@ -11,9 +11,9 @@ use std::sync::Arc;
 
 /// Adjustable parameters of ePCP-SAFT (component indices as in the parameter set).
 ///
-/// The association parameters (kappa_ab, epsilon_k_ab) are not included: cross-association
-/// parameters are either combined from pure-component values or given in binary records,
-/// which cannot be distinguished after the parameters are built.
+/// The association parameters are adjusted per pair of components: `AssociationEnergy(i, j)` and
+/// `AssociationVolume(i, j)` are the epsilon_k_ab and kappa_ab of all site pairs of components `i`
+/// and `j` (A-B and C-C), whether given in binary records or combined from pure-component values.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ElectrolytePcpSaftParameter {
     M(usize),
@@ -35,6 +35,10 @@ pub enum ElectrolytePcpSaftParameter {
     IonPairingShell,
     /// logarithm of the factor of the association constant of a cation and an anion (BiDH, BiMSA)
     IonPairing(usize, usize),
+    /// association energy epsilon_k_ab of all site pairs of components i and j
+    AssociationEnergy(usize, usize),
+    /// association volume kappa_ab of all site pairs of components i and j
+    AssociationVolume(usize, usize),
 }
 
 /// ePCP-SAFT with all adjustable parameters of the type `D`.
@@ -105,7 +109,10 @@ impl ElectrolytePcpSaftAD<f64> {
                 | DipoleScaling(i)
                 | PolarizabilityScaling(i)
                 | CorrelationIntegralParameter(i) => Some(i),
-                KIJ(i, j) | IonPairing(i, j) => Some(i.max(j)),
+                KIJ(i, j)
+                | IonPairing(i, j)
+                | AssociationEnergy(i, j)
+                | AssociationVolume(i, j) => Some(i.max(j)),
                 BornDeltaCation | BornDeltaAnion | DhDeltaCation | DhDeltaAnion
                 | IonPairingShell => None,
             };
@@ -196,6 +203,29 @@ impl ElectrolytePcpSaftAD<f64> {
                     }
                     seed(&mut p.ion_pairing[(i, j)]);
                     seed(&mut p.ion_pairing[(j, i)]);
+                }
+                AssociationEnergy(i, j) | AssociationVolume(i, j) => {
+                    let a = &self.model.parameters.association;
+                    let index = usize::from(matches!(parameter, AssociationVolume(..)));
+                    let pair = |k: usize, l: usize| (k, l) == (i, j) || (k, l) == (j, i);
+                    let mut found = false;
+                    for (k, b) in a.binary_ab.iter().enumerate() {
+                        if pair(a.sites_a[b.id1].assoc_comp, a.sites_b[b.id2].assoc_comp) {
+                            seed(&mut p.association_ab[index][k]);
+                            found = true;
+                        }
+                    }
+                    for (k, b) in a.binary_cc.iter().enumerate() {
+                        if pair(a.sites_c[b.id1].assoc_comp, a.sites_c[b.id2].assoc_comp) {
+                            seed(&mut p.association_cc[index][k]);
+                            found = true;
+                        }
+                    }
+                    if !found {
+                        return error(format!(
+                            "{parameter:?}: no association between components {i} and {j}"
+                        ));
+                    }
                 }
             }
         }
@@ -399,9 +429,14 @@ mod tests {
     use super::ElectrolytePcpSaftParameter::*;
     use super::*;
     use crate::epcpsaft::parameters::utils::{water_nacl_records, water_sulfuric_acid_records};
-    use crate::epcpsaft::{ElectrolytePcpSaftBinaryRecord, ElectrolytePcpSaftParameters};
+    use crate::epcpsaft::{
+        ElectrolytePcpSaftAssociationRecord, ElectrolytePcpSaftBinaryRecord,
+        ElectrolytePcpSaftParameters,
+    };
     use approx::assert_relative_eq;
-    use feos_core::parameter::{BinaryRecord, IdentifierOption};
+    use feos_core::parameter::{
+        AssociationRecord, BinaryAssociationRecord, BinaryRecord, IdentifierOption,
+    };
     use feos_core::{DensityInitialization, ReferenceSystem, ResidualDyn, State};
     use nalgebra::dvector;
     use num_dual::DualStruct;
@@ -417,6 +452,66 @@ mod tests {
             water_nacl_records(),
             binary,
         )?)
+    }
+
+    /// water, Na+, Cl- with ion-water association: sites of the ions without own parameters
+    /// (4 sites of type A on Na+, 4 of type B on Cl-, no cation-anion association), association
+    /// with water from binary records
+    fn water_nacl_hydration() -> FeosResult<ElectrolytePcpSaft> {
+        let mut records = water_nacl_records();
+        records[1].association_sites = vec![AssociationRecord::new(None, 4.0, 0.0, 0.0)];
+        records[2].association_sites = vec![AssociationRecord::new(None, 0.0, 4.0, 0.0)];
+        let association = |kappa_ab, epsilon_k_ab| {
+            vec![BinaryAssociationRecord::new(
+                ElectrolytePcpSaftAssociationRecord::new(kappa_ab, epsilon_k_ab),
+            )]
+        };
+        let binary = vec![
+            BinaryRecord::with_association(
+                0,
+                1,
+                Some(ElectrolytePcpSaftBinaryRecord::new(0.01)),
+                association(0.05, 1500.0),
+            ),
+            BinaryRecord::with_association(0, 2, None, association(0.03, 1200.0)),
+        ];
+        ElectrolytePcpSaft::new(ElectrolytePcpSaftParameters::new(records, binary)?)
+    }
+
+    /// indices of the A-B and C-C site pairs of components i and j
+    fn association_pairs(eos: &ElectrolytePcpSaft, i: usize, j: usize) -> [Vec<usize>; 2] {
+        let a = &eos.parameters.association;
+        let pair = |k: usize, l: usize| (k, l) == (i, j) || (k, l) == (j, i);
+        [
+            (0..a.binary_ab.len())
+                .filter(|&k| {
+                    let b = &a.binary_ab[k];
+                    pair(a.sites_a[b.id1].assoc_comp, a.sites_b[b.id2].assoc_comp)
+                })
+                .collect(),
+            (0..a.binary_cc.len())
+                .filter(|&k| {
+                    let b = &a.binary_cc[k];
+                    pair(a.sites_c[b.id1].assoc_comp, a.sites_c[b.id2].assoc_comp)
+                })
+                .collect(),
+        ]
+    }
+
+    /// adds `h` to the association energy or volume of all site pairs of components i and j
+    fn perturb_association(
+        eos: &ElectrolytePcpSaft,
+        p: &mut ElectrolytePcpSaftPars<f64>,
+        parameter: ElectrolytePcpSaftParameter,
+        h: f64,
+    ) {
+        let (AssociationEnergy(i, j) | AssociationVolume(i, j)) = parameter else {
+            return;
+        };
+        let index = usize::from(matches!(parameter, AssociationVolume(..)));
+        let [ab, cc] = association_pairs(eos, i, j);
+        ab.into_iter().for_each(|k| p.association_ab[index][k] += h);
+        cc.into_iter().for_each(|k| p.association_cc[index][k] += h);
     }
 
     fn mixture() -> FeosResult<ElectrolytePcpSaft> {
@@ -457,6 +552,9 @@ mod tests {
             IonPairing(i, j) => {
                 p.ion_pairing[(i, j)] += h;
                 p.ion_pairing[(j, i)] += h
+            }
+            AssociationEnergy(..) | AssociationVolume(..) => {
+                perturb_association(eos, p, parameter, h)
             }
         }
         ad.params = ad.params.map(|x| x);
@@ -792,6 +890,9 @@ mod tests {
                     p.ion_pairing[(i, j)] += h;
                     p.ion_pairing[(j, i)] += h
                 }
+                AssociationEnergy(..) | AssociationVolume(..) => {
+                    perturb_association(eos, &mut p, parameter, h)
+                }
             }
             let p = p.map(|x| x);
             let mut sum = 0.0;
@@ -1005,6 +1106,34 @@ mod tests {
                 KIJ(0, 1),
                 KIJ(1, 2),
                 Sigma(2),
+            ],
+        )
+    }
+
+    /// ion-water association from binary records: derivatives with respect to the association
+    /// energies and volumes of the ion-water pairs and of water
+    #[test]
+    fn gradient_ion_water_association() -> FeosResult<()> {
+        let eos = water_nacl_hydration()?;
+        assert!(association_pairs(&eos, 1, 2).iter().all(Vec::is_empty));
+        assert!(
+            ElectrolytePcpSaftAD::new(Arc::new(water_nacl_hydration()?))
+                .derivatives([AssociationEnergy(1, 2)])
+                .is_err()
+        );
+        let state = StateHD::new(310.0, 25.0, &dvector![0.9, 0.05, 0.05]);
+        check_gradient(
+            eos,
+            state,
+            [
+                AssociationEnergy(0, 1),
+                AssociationVolume(1, 0),
+                AssociationEnergy(0, 2),
+                AssociationVolume(0, 2),
+                AssociationEnergy(0, 0),
+                AssociationVolume(0, 0),
+                Sigma(1),
+                KIJ(0, 1),
             ],
         )
     }

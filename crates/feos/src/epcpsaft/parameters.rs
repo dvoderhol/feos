@@ -1,4 +1,6 @@
-use feos_core::parameter::{CombiningRule, FromSegments, FromSegmentsBinary, Parameters};
+use feos_core::parameter::{
+    BinaryParameters, CombiningRule, FromSegments, FromSegmentsBinary, Parameters,
+};
 use feos_core::{FeosError, FeosResult};
 use nalgebra::{DMatrix, DVector};
 use num_dual::DualNum;
@@ -256,7 +258,7 @@ pub type ElectrolytePcpSaftParameters = Parameters<
 /// The ePCP-SAFT parameters in an easier accessible format.
 ///
 /// All model parameters are of the generic type `D` (`f64` or a dual number for derivatives
-/// with respect to model parameters). `m` to `shell_factor` are the adjustable parameters,
+/// with respect to model parameters). `m` to `association_cc` are the adjustable parameters,
 /// `mu2` to `e_k_ij` are derived from them, the remaining fields (and the `permittivity_offset` fields) describe the structure.
 #[derive(Clone, Debug)]
 pub struct ElectrolytePcpSaftPars<D = f64> {
@@ -279,6 +281,12 @@ pub struct ElectrolytePcpSaftPars<D = f64> {
     pub dh_delta: [D; 2],
     /// binding distance factor θ of the contact-shell association constant (BiDH, BiMSA)
     pub shell_factor: D,
+    /// association energies epsilon_k_ab (K) and volumes kappa_ab of the A-B site pairs (order of
+    /// `AssociationParameters::binary_ab`)
+    pub association_ab: [DVector<D>; 2],
+    /// association energies epsilon_k_ab (K) and volumes kappa_ab of the C-C site pairs (order of
+    /// `AssociationParameters::binary_cc`)
+    pub association_cc: [DVector<D>; 2],
     /// coefficients c_k of the additive permittivity offset Σ_k c_k τ^k, τ = (T/K - 298.15)/100
     pub permittivity_offset: [f64; 12],
     /// coefficients d_k of the reference density Σ_k d_k τ^k (1/Å³) of the component `permittivity_offset_component`
@@ -376,6 +384,21 @@ impl ElectrolytePcpSaftPars {
             4,
         );
 
+        let association_values = |pairs: &[BinaryParameters<
+            ElectrolytePcpSaftAssociationRecord,
+            (),
+        >]| {
+            [
+                DVector::from_iterator(
+                    pairs.len(),
+                    pairs.iter().map(|b| b.model_record.epsilon_k_ab),
+                ),
+                DVector::from_iterator(pairs.len(), pairs.iter().map(|b| b.model_record.kappa_ab)),
+            ]
+        };
+        let association_ab = association_values(&parameters.association.binary_ab);
+        let association_cc = association_values(&parameters.association.binary_cc);
+
         Ok(Self::derive(
             m,
             sigma,
@@ -388,6 +411,8 @@ impl ElectrolytePcpSaftPars {
             [0.0, 0.0],
             [0.0, 0.0],
             1.0,
+            association_ab,
+            association_cc,
             Self {
                 m: DVector::zeros(0),
                 sigma: DVector::zeros(0),
@@ -400,6 +425,8 @@ impl ElectrolytePcpSaftPars {
                 born_delta: [0.0; 2],
                 dh_delta: [0.0; 2],
                 shell_factor: 0.0,
+                association_ab: [DVector::zeros(0), DVector::zeros(0)],
+                association_cc: [DVector::zeros(0), DVector::zeros(0)],
                 permittivity_offset: [0.0; 12],
                 permittivity_offset_density: [0.0; 12],
                 permittivity_offset_component: 0,
@@ -440,6 +467,8 @@ impl<D: DualNum<Primitive = f64> + Copy> ElectrolytePcpSaftPars<D> {
         born_delta: [D; 2],
         dh_delta: [D; 2],
         shell_factor: D,
+        association_ab: [DVector<D>; 2],
+        association_cc: [DVector<D>; 2],
         structure: ElectrolytePcpSaftPars<D0>,
     ) -> Self {
         let n = m.len();
@@ -483,6 +512,8 @@ impl<D: DualNum<Primitive = f64> + Copy> ElectrolytePcpSaftPars<D> {
             born_delta,
             dh_delta,
             shell_factor,
+            association_ab,
+            association_cc,
             permittivity_offset: structure.permittivity_offset,
             permittivity_offset_density: structure.permittivity_offset_density,
             permittivity_offset_component: structure.permittivity_offset_component,
@@ -524,6 +555,8 @@ impl<D: DualNum<Primitive = f64> + Copy> ElectrolytePcpSaftPars<D> {
             self.born_delta.map(&f),
             self.dh_delta.map(&f),
             f(self.shell_factor),
+            self.association_ab.each_ref().map(v),
+            self.association_cc.each_ref().map(v),
             self.clone(),
         )
     }

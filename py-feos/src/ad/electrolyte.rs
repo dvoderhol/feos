@@ -47,6 +47,18 @@ fn parse_parameter(name: &str, index: &[usize]) -> PyResult<ElectrolytePcpSaftPa
                 "parameter `ion_pairing` needs two component indices",
             )),
         },
+        "epsilon_k_ab" => match index {
+            [i, j] => Ok(AssociationEnergy(*i, *j)),
+            _ => Err(PyValueError::new_err(
+                "parameter `epsilon_k_ab` needs two component indices",
+            )),
+        },
+        "kappa_ab" => match index {
+            [i, j] => Ok(AssociationVolume(*i, *j)),
+            _ => Err(PyValueError::new_err(
+                "parameter `kappa_ab` needs two component indices",
+            )),
+        },
         "born_delta_cation" if index.is_empty() => Ok(BornDeltaCation),
         "born_delta_anion" if index.is_empty() => Ok(BornDeltaAnion),
         "dh_delta_cation" if index.is_empty() => Ok(DhDeltaCation),
@@ -93,7 +105,8 @@ impl PyPropertyAD {
     ///     ``("k_ij", [0, 1])``, ``("born_delta_cation", [])``. Names: m, sigma, epsilon_k, mu, q,
     ///     dipole_scaling, polarizability_scaling, correlation_integral_parameter, k_ij,
     ///     born_delta_cation, born_delta_anion, dh_delta_cation, dh_delta_anion, ion_pairing_shell, ion_pairing (indices
-    ///     [cation, anion]).
+    ///     [cation, anion]), epsilon_k_ab and kappa_ab (association energy and volume of all site pairs of two
+    ///     components, indices [i, j]).
     /// input : np.ndarray[float]
     ///     One row per state: temperature (K), pressure (Pa), amounts of all components (mol).
     ///     Every row must be electroneutral.
