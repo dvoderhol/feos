@@ -126,6 +126,9 @@ const MAX_ITER: usize = 100;
 // is accurate to about 1e-11 (convergence tolerance of the density iteration)
 const TOL: f64 = 1e-10;
 const STEP_TOL: f64 = 1e-12;
+// start values: sweeps over the reactions and bisection steps per reaction
+const BISECTION_SWEEPS: usize = 4;
+const BISECTION_STEPS: usize = 200;
 const DT_HEAT_CAPACITY: f64 = 0.05;
 
 impl<D: DualNum<Primitive = f64, Inner = f64> + Copy> ElectrolyteProperties<D> {
@@ -146,7 +149,8 @@ impl<D: DualNum<Primitive = f64, Inner = f64> + Copy> ElectrolyteProperties<D> {
 
     /// Properties of the solution in chemical equilibrium for the `reactions`, starting from the
     /// (stoichiometric) amounts `moles`; `solvent_molar_mass` in kg/mol defines the molality scale
-    /// of the equilibrium constants. The solvent must not take part in the reactions.
+    /// of the equilibrium constants. A reaction with the solvent uses its activity relative to the
+    /// pure solvent; the molalities refer to the amount of solvent in equilibrium.
     pub fn with_reactions<E: Residual<Dyn, D>>(
         eos: &E,
         temperature: Temperature,
@@ -162,11 +166,6 @@ impl<D: DualNum<Primitive = f64, Inner = f64> + Copy> ElectrolyteProperties<D> {
                 return Err(FeosError::IncompatibleComponents(
                     r.stoichiometry.len(),
                     n0.len(),
-                ));
-            }
-            if r.stoichiometry[solvent] != 0.0 {
-                return Err(FeosError::IncompatibleParameters(
-                    "reaction equilibrium: the solvent must not take part in a reaction".into(),
                 ));
             }
         }
@@ -320,10 +319,15 @@ fn liquid<E: Residual<Dyn, D>, D: DualNum<Primitive = f64, Inner = f64> + Copy>(
 }
 
 /// Chemical equilibrium of the solution: extents xi of the reactions with
-/// F_r = sum_i nu_ri (ln m_i + ln gamma_i^{*,m}) - ln K_r = 0 (solutes; the solvent does not
-/// react). With ln m_i + ln gamma_i^{*,m} = ln n_i + ln phi_i - ln N + const, the Jacobian is
-/// J_rq = sum_ij nu_ri nu_qj (delta_ij / n_i + (N d ln phi_i / d n_j - 1) / N). The extents are
-/// solved with f64 (first for the ideal solution, then with the equation of state); a final
+/// F_r = sum_i nu_ri ln a_i - ln K_r = 0, solutes with ln a_i = ln m_i + ln gamma_i^{*,m}
+/// (molality of the current amount of solvent) and the solvent with
+/// ln a_s = ln x_s + ln phi_s - ln phi_s^0. With
+/// ln m_i + ln gamma_i^{*,m} = ln n_i + ln phi_i - ln N - ln M_s + const and
+/// ln a_s = ln n_s + ln phi_s - ln N + const, the Jacobian is
+/// J_rq = sum_ij nu_ri nu_qj (delta_ij / n_i + (N d ln phi_i / d n_j - 1) / N). The start values
+/// are the extents of the ideal solution, each reaction solved in turn by bisection on its
+/// feasible interval (F_r increases monotonically with xi_r); the extents are then solved with f64
+/// by Newton's method (first for the ideal solution, then with the equation of state); a final
 /// Newton step with the generic number type D gives their derivatives (implicit function theorem).
 fn equilibrium<E: Residual<Dyn, D>, D: DualNum<Primitive = f64, Inner = f64> + Copy>(
     eos: &E,
@@ -358,32 +362,71 @@ fn equilibrium<E: Residual<Dyn, D>, D: DualNum<Primitive = f64, Inner = f64> + C
     let nu = DMatrix::from_fn(nr, nc, |r, i| reactions[r].stoichiometry[i]);
     let ln_k = DVector::from_fn(nr, |r, _| reactions[r].ln_k(t));
     let ln_phi_ref = ln_phi_at(&reference, p).map(|x| x.re());
-    // ln m_i = ln n_i - ln(n_s M_s), m† = 1 mol/kg
-    let ln_ms = (n0[solvent] * solvent_molar_mass).ln();
+    // ln a_i without ln phi_i - ln phi_i^ref: ln n_i - ln N - ln M_s for solutes (m† = 1 mol/kg),
+    // ln n_i - ln N for the solvent
+    let ln_m_s = solvent_molar_mass.ln();
+    let ln_a_ideal = |n: &DVector<f64>, i: usize, n_total: f64| {
+        n[i].ln() - n_total.ln() - if i == solvent { 0.0 } else { ln_m_s }
+    };
     let amounts = |xi: &DVector<f64>| n0 + nu.transpose() * xi;
     let reacting: Vec<usize> = (0..nc)
         .filter(|&i| (0..nr).any(|r| nu[(r, i)] != 0.0))
         .collect();
 
-    // strictly positive start: every reaction at the middle of its feasible interval
-    let mut xi = DVector::zeros(nr);
-    for r in 0..nr {
-        let n = amounts(&xi);
+    // feasible interval of the extent of reaction r with the other extents fixed
+    let interval = |xi: &DVector<f64>, r: usize| {
+        let n = amounts(xi);
         let (mut lo, mut hi) = (f64::NEG_INFINITY, f64::INFINITY);
         for &i in &reacting {
             let v = nu[(r, i)];
             if v > 0.0 {
-                lo = lo.max(-n[i] / v);
+                lo = lo.max(xi[r] - n[i] / v);
             } else if v < 0.0 {
-                hi = hi.min(-n[i] / v);
+                hi = hi.min(xi[r] - n[i] / v);
             }
         }
+        (lo, hi)
+    };
+    // ideal residual of reaction r
+    let f_ideal = |xi: &DVector<f64>, r: usize| {
+        let n = amounts(xi);
+        let n_total = n.sum();
+        reacting
+            .iter()
+            .map(|&i| nu[(r, i)] * ln_a_ideal(&n, i, n_total))
+            .sum::<f64>()
+            - ln_k[r]
+    };
+
+    // start: strictly positive amounts, every reaction at the middle of its feasible interval,
+    // then each reaction solved for the ideal solution by bisection in turn
+    let mut xi = DVector::zeros(nr);
+    for r in 0..nr {
+        let (lo, hi) = interval(&xi, r);
         if !(lo.is_finite() && hi.is_finite() && hi > lo) {
             return Err(FeosError::Error(
                 "reaction equilibrium: no feasible extent for the given amounts".into(),
             ));
         }
         xi[r] = 0.5 * (lo + hi);
+    }
+    for _ in 0..BISECTION_SWEEPS {
+        for r in 0..nr {
+            let (mut lo, mut hi) = interval(&xi, r);
+            for _ in 0..BISECTION_STEPS {
+                let mid = 0.5 * (lo + hi);
+                if mid <= lo || mid >= hi {
+                    break;
+                }
+                xi[r] = mid;
+                if f_ideal(&xi, r) > 0.0 {
+                    hi = mid;
+                } else {
+                    lo = mid;
+                }
+            }
+            xi[r] = 0.5 * (lo + hi);
+        }
     }
 
     // residual and Jacobian; ln_phi_ex = ln phi - ln phi_ref and n_dln_phi_dnj of the solution
@@ -395,7 +438,7 @@ fn equilibrium<E: Residual<Dyn, D>, D: DualNum<Primitive = f64, Inner = f64> + C
         let mut jac = DMatrix::zeros(nr, nr);
         for r in 0..nr {
             for &i in &reacting {
-                let g = n[i].ln() - ln_ms + ln_phi_ex[i] + (n[solvent] / n_total).ln();
+                let g = ln_a_ideal(&n, i, n_total) + ln_phi_ex[i];
                 f[r] += nu[(r, i)] * g;
                 for q in 0..nr {
                     for &j in &reacting {
@@ -488,7 +531,7 @@ fn equilibrium<E: Residual<Dyn, D>, D: DualNum<Primitive = f64, Inner = f64> + C
     for r in 0..nr {
         f_d[r] = D::from(-ln_k[r]);
         for &i in &reacting {
-            let g = ln_phi_ex[i] + (n[i].ln() - ln_ms + (n[solvent] / n_total).ln());
+            let g = ln_phi_ex[i] + ln_a_ideal(&n, i, n_total);
             f_d[r] += g * nu[(r, i)];
         }
     }

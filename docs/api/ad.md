@@ -74,7 +74,6 @@ Parameters are given as `(name, indices)`:
 |`ion_pairing`|`[i, j]` (cation and anion; variants `"bidh"`, `"bimsa"`)|
 |`born_delta_cation`, `born_delta_anion`, `dh_delta_cation`, `dh_delta_anion`|`[]`|
 |`ion_pairing_shell`|`[]` (`ion_pairing_constant="shell"`)|
-|`epsilon_k_ab`, `kappa_ab`|`[i, j]` (association energy and volume of all site pairs of components i and j, from binary records or combined)|
 
 All options of `EquationOfState.epcpsaft` can be passed, including `epcpsaft_variant` (`"dh"`: Debye-Hückel,
 `"msa"`: mean spherical approximation, `"bidh"`: Debye-Hückel with ion pairing, `"bimsa"`: binding mean spherical

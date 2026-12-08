@@ -21,15 +21,13 @@ impl Association {
         Self { max_iter, tol }
     }
 
-    /// Association strength matrix: g_HS(d_ij) (exp(eps_AB/kT) - 1) kappa_AB (sigma_i sigma_j)^1.5;
-    /// `[epsilon_k_ab, kappa_ab]` of the site pairs in the order of `association_parameters`.
+    /// Association strength matrix: g_HS(d_ij) (exp(eps_AB/kT) - 1) kappa_AB (sigma_i sigma_j)^1.5
     fn association_strength<D: DualNum<Primitive = f64> + Copy>(
         p: &ElectrolytePcpSaftPars<D>,
         state: &StateHD<D>,
         diameter: &DVector<D>,
         (sites1, sites2): (&[AssociationSite], &[AssociationSite]),
         association_parameters: &[BinaryParameters<ElectrolytePcpSaftAssociationRecord, ()>],
-        [epsilon_k_ab, kappa_ab]: &[DVector<D>; 2],
     ) -> DMatrix<D> {
         let mut delta = DMatrix::zeros(sites1.len(), sites2.len());
         if sites1.len() * sites2.len() == 0 {
@@ -40,7 +38,7 @@ impl Association {
         let n2 = zeta2 * 6.0;
         let n3i = (-n3 + 1.0).recip();
 
-        for (index, b) in association_parameters.iter().enumerate() {
+        for b in association_parameters {
             let [i, j] = [b.id1, b.id2];
             let [comp_i, comp_j] = [sites1[i].assoc_comp, sites2[j].assoc_comp];
             // g_HS(d)
@@ -49,8 +47,8 @@ impl Association {
             let k = di * dj / (di + dj) * (n2 * n3i);
             let g_contact = n3i * (k * (k / 18.0 + 0.5) + 1.0);
 
-            let f_ab = (state.temperature.recip() * epsilon_k_ab[index]).exp_m1();
-            let k_ab = (p.sigma[comp_i] * p.sigma[comp_j]).powf(1.5) * kappa_ab[index];
+            let f_ab = (state.temperature.recip() * b.model_record.epsilon_k_ab).exp_m1();
+            let k_ab = (p.sigma[comp_i] * p.sigma[comp_j]).powf(1.5) * b.model_record.kappa_ab;
             delta[(i, j)] = g_contact * (f_ab * k_ab);
         }
         delta
@@ -63,22 +61,10 @@ impl Association {
         state: &StateHD<D>,
         diameter: &DVector<D>,
     ) -> D {
-        let delta_ab = Self::association_strength(
-            p,
-            state,
-            diameter,
-            (&a.sites_a, &a.sites_b),
-            &a.binary_ab,
-            &p.association_ab,
-        );
-        let delta_cc = Self::association_strength(
-            p,
-            state,
-            diameter,
-            (&a.sites_c, &a.sites_c),
-            &a.binary_cc,
-            &p.association_cc,
-        );
+        let delta_ab =
+            Self::association_strength(p, state, diameter, (&a.sites_a, &a.sites_b), &a.binary_ab);
+        let delta_cc =
+            Self::association_strength(p, state, diameter, (&a.sites_c, &a.sites_c), &a.binary_cc);
 
         match (a.sites_a.len() * a.sites_b.len(), a.sites_c.len()) {
             (0, 0) => D::zero(),
