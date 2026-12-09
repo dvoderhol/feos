@@ -469,7 +469,7 @@ mod tests {
 
     /// HSO4- = H+ + SO4 2- (Knopf et al. 2003, Table 2) for water, H+, SO4 2-, HSO4-
     fn bisulfate(ln_k0: f64) -> ReactionEquilibrium {
-        ReactionEquilibrium::new(
+        ReactionEquilibrium::from_heat_capacity(
             dvector![0.0, 1.0, 1.0, -1.0],
             ln_k0,
             298.15,
@@ -485,17 +485,25 @@ mod tests {
         )?))
     }
 
-    /// ln K(T) of Knopf et al. (2003): numerical check of the paper (ln K(273 K) = -3.954) and
-    /// van 't Hoff relation -d ln K / d(1/T) = Delta H / R.
+    /// ln K(T) of Knopf et al. (2003): numerical check of the paper (ln K(273 K) = -3.954);
+    /// analytical expression of PHREEQC: CO3 2- + H+ = HCO3- of phreeqc.dat (log K(298.15 K) =
+    /// 10.329); van 't Hoff relation -d ln K / d(1/T) = Delta H / R for both.
     #[test]
     fn equilibrium_constant() {
         let r = bisulfate(1.0576e-2f64.ln());
         assert_relative_eq!(r.ln_k(273.0), -3.954, epsilon = 5e-4);
-        assert_relative_eq!(r.ln_k(298.15), 1.0576e-2f64.ln(), max_relative = 1e-15);
-        for t in [200.0, 298.15, 400.0] {
-            let h = 1e-6;
-            let dlnk = (r.ln_k(1.0 / (1.0 / t + h)) - r.ln_k(1.0 / (1.0 / t - h))) / (2.0 * h);
-            assert_relative_eq!(-dlnk, r.reaction_enthalpy(t), max_relative = 1e-6);
+        assert_relative_eq!(r.ln_k(298.15), 1.0576e-2f64.ln(), max_relative = 1e-12);
+        let c = ReactionEquilibrium::from_log10_analytical(
+            dvector![0.0, -1.0, -1.0, 1.0],
+            [107.8871, 0.03252849, -5151.79, -38.92561, 563713.9, 0.0],
+        );
+        assert_relative_eq!(c.ln_k(298.15) / 10f64.ln(), 10.329, epsilon = 1e-3);
+        for r in [r, c] {
+            for t in [273.15, 298.15, 373.15] {
+                let h = 1e-7;
+                let dlnk = (r.ln_k(1.0 / (1.0 / t + h)) - r.ln_k(1.0 / (1.0 / t - h))) / (2.0 * h);
+                assert_relative_eq!(-dlnk, r.reaction_enthalpy(t), max_relative = 1e-6);
+            }
         }
     }
 
@@ -547,7 +555,7 @@ mod tests {
         )?)?);
         let ad = ElectrolytePcpSaftAD::new(eos);
         let (t, p) = (298.15 * KELVIN, 1e5 * PASCAL);
-        let r = ReactionEquilibrium::new(
+        let r = ReactionEquilibrium::from_heat_capacity(
             dvector![-1.0, 1.0, 1.0],
             1e-14f64.ln(),
             298.15,

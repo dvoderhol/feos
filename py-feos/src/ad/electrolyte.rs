@@ -74,7 +74,12 @@ const SCALARS: [&str; 5] = [
 ];
 
 /// reaction as (stoichiometry, ln K0, T0 / K, Delta H0 / R / K, Delta c_p0 / R, (d Delta c_p / dT) / R / K^-1)
-type ReactionInput = (Vec<f64>, f64, f64, f64, f64, f64);
+/// or as (stoichiometry, [a1, ..., a6]) with ln K = a1 + a2 T + a3 / T + a4 ln T + a5 / T^2 + a6 T^2
+#[derive(FromPyObject)]
+pub enum ReactionInput {
+    HeatCapacity(Vec<f64>, f64, f64, f64, f64, f64),
+    Coefficients(Vec<f64>, [f64; 6]),
+}
 
 #[pymethods]
 impl PyPropertyAD {
@@ -99,13 +104,15 @@ impl PyPropertyAD {
     ///     Every row must be electroneutral.
     /// solvent : int, optional
     ///     Index of the solvent. Defaults to 0.
-    /// reactions : list[tuple[list[float], float, float, float, float, float]], optional
+    /// reactions : list[tuple], optional
     ///     Reaction equilibria, each as (stoichiometric coefficients of all components, ln K0,
     ///     T0 in K, standard reaction enthalpy at T0 divided by R in K, standard reaction heat
-    ///     capacity at T0 divided by R, its temperature derivative divided by R in 1/K); ln K in the
-    ///     molality scale (Knopf et al. 2003, eq. 16); the solvent may take part (activity relative
-    ///     to the pure solvent). The amounts of a row are then the stoichiometric amounts; all
-    ///     results refer to the equilibrium composition.
+    ///     capacity at T0 divided by R, its temperature derivative divided by R in 1/K) (Knopf et
+    ///     al. 2003, eq. 16) or as (stoichiometric coefficients of all components, [a1, ..., a6])
+    ///     with ln K = a1 + a2 T + a3 / T + a4 ln T + a5 / T² + a6 T² (T in K); ln K in the
+    ///     molality scale; the solvent may take part (activity relative to the pure solvent). The
+    ///     amounts of a row are then the stoichiometric amounts; all results refer to the
+    ///     equilibrium composition.
     /// solvent_molar_mass : float, optional
     ///     Molar mass of the solvent in kg/mol (molality scale of the equilibrium constants).
     ///     Defaults to that of water.
@@ -216,21 +223,29 @@ impl PyPropertyAD {
         let (n, np) = (input.nrows(), derivatives.len());
         let reactions: Vec<ReactionEquilibrium> = reactions
             .into_iter()
-            .map(|(nu, ln_k0, t0, dh0, dcp0, dcp_dt)| {
-                if nu.len() != nc {
+            .map(|reaction| {
+                let r = match reaction {
+                    ReactionInput::HeatCapacity(nu, ln_k0, t0, dh0, dcp0, dcp_dt) => {
+                        ReactionEquilibrium::from_heat_capacity(
+                            DVector::from_vec(nu),
+                            ln_k0,
+                            t0,
+                            dh0,
+                            dcp0,
+                            dcp_dt,
+                        )
+                    }
+                    ReactionInput::Coefficients(nu, a) => {
+                        ReactionEquilibrium::new(DVector::from_vec(nu), a)
+                    }
+                };
+                if r.stoichiometry.len() != nc {
                     return Err(PyValueError::new_err(format!(
                         "reaction needs {nc} stoichiometric coefficients, got {}",
-                        nu.len()
+                        r.stoichiometry.len()
                     )));
                 }
-                Ok(ReactionEquilibrium::new(
-                    DVector::from_vec(nu),
-                    ln_k0,
-                    t0,
-                    dh0,
-                    dcp0,
-                    dcp_dt,
-                ))
+                Ok(r)
             })
             .collect::<PyResult<_>>()?;
         for r in &reactions {

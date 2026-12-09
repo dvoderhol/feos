@@ -59,8 +59,10 @@ dictionaries of values and derivatives with respect to the requested parameters,
 
 `reactions` (optional) is a list of reaction equilibria, each as (stoichiometric coefficients of all components,
 $\ln K_0$, $T_0$ in K, $\Delta H^\circ_0/R$ in K, $\Delta c^\circ_{p,0}/R$, $(\mathrm{d}\Delta c^\circ_p/\mathrm{d}T)/R$ in
-1/K) with the equilibrium constant in the molality scale (`solvent_molar_mass` in kg/mol, default water) and
-$\ln K(T)$ of Knopf et al. (2003, eq. 16); the amounts of a row are then the stoichiometric amounts. With reactions,
+1/K) with $\ln K(T)$ of Knopf et al. (2003, eq. 16), or as (stoichiometric coefficients of all components,
+$[a_1,\ldots,a_6]$) with $\ln K = a_1 + a_2T + a_3/T + a_4\ln T + a_5/T^2 + a_6T^2$ (contains the analytical expression
+of PHREEQC); the equilibrium constant is in the molality scale (`solvent_molar_mass` in kg/mol, default water) and the
+amounts of a row are then the stoichiometric amounts. With reactions,
 `residual_heat_capacity_difference` is the equilibrium heat capacity (central difference in temperature, see
 `feos_core::ad::ElectrolyteProperties`).
 

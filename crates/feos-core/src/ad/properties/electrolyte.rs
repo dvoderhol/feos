@@ -12,31 +12,55 @@ use quantity::{
 /// (standard state: hypothetical ideal solution of 1 mol/kg in the pure solvent) and of the
 /// solvent relative to the pure solvent.
 ///
-/// The temperature dependence of the equilibrium constant follows from a reaction heat capacity
-/// that is linear in temperature (Knopf et al. 2003, eq. 16):
-/// $\ln K(T) = \ln K_0 - \left[\left(\frac{\Delta H_0}{R} - \frac{\Delta c_{p,0}}{R}T_0 +
-/// \frac{1}{2}\frac{c'}{R}T_0^2\right)\left(\frac{1}{T}-\frac{1}{T_0}\right) -
-/// \left(\frac{\Delta c_{p,0}}{R} - \frac{c'}{R}T_0\right)\ln\frac{T}{T_0} -
-/// \frac{1}{2}\frac{c'}{R}(T - T_0)\right]$,
-/// i.e. $\Delta H^\circ(T) = \Delta H_0 + \Delta c_{p,0}(T-T_0) + \frac{1}{2}c'(T-T_0)^2$.
+/// The equilibrium constant is given by the analytical expression
+/// $\ln K(T) = a_1 + a_2T + \frac{a_3}{T} + a_4\ln T + \frac{a_5}{T^2} + a_6T^2$ (T in K),
+/// which contains the analytical expression of PHREEQC (Parkhurst and Appelo 2013) for
+/// $\log_{10}K$ and the integrated van 't Hoff equation with a reaction heat capacity that is
+/// linear in temperature (Knopf et al. 2003, eq. 16).
 #[derive(Clone, Debug)]
 pub struct ReactionEquilibrium {
     /// Stoichiometric coefficients of all components (products positive).
     pub stoichiometry: DVector<f64>,
-    /// $\ln K$ at `t0`.
-    pub ln_k0: f64,
-    /// Reference temperature in K.
-    pub t0: f64,
-    /// Standard reaction enthalpy at `t0` divided by R, in K.
-    pub dh0: f64,
-    /// Standard reaction heat capacity at `t0` divided by R.
-    pub dcp0: f64,
-    /// Temperature derivative of the standard reaction heat capacity divided by R, in 1/K.
-    pub dcp_dt: f64,
+    /// Coefficients $a_1,\ldots,a_6$ of $\ln K(T)$.
+    pub ln_k_coefficients: [f64; 6],
 }
 
 impl ReactionEquilibrium {
-    pub fn new(
+    /// Reaction equilibrium from the coefficients $a_1,\ldots,a_6$ of $\ln K(T)$.
+    pub fn new(stoichiometry: DVector<f64>, ln_k_coefficients: [f64; 6]) -> Self {
+        Self {
+            stoichiometry,
+            ln_k_coefficients,
+        }
+    }
+
+    /// Reaction equilibrium from the analytical expression of PHREEQC,
+    /// $\log_{10}K = A_1 + A_2T + \frac{A_3}{T} + A_4\log_{10}T + \frac{A_5}{T^2} + A_6T^2$.
+    pub fn from_log10_analytical(stoichiometry: DVector<f64>, a: [f64; 6]) -> Self {
+        let ln10 = std::f64::consts::LN_10;
+        Self::new(
+            stoichiometry,
+            [
+                ln10 * a[0],
+                ln10 * a[1],
+                ln10 * a[2],
+                a[3],
+                ln10 * a[4],
+                ln10 * a[5],
+            ],
+        )
+    }
+
+    /// Reaction equilibrium from $\ln K_0$ at the reference temperature `t0` (K), the standard
+    /// reaction enthalpy `dh0` (divided by R, in K) and heat capacity `dcp0` (divided by R) at
+    /// `t0`, and the temperature derivative of the heat capacity `dcp_dt` (divided by R, in 1/K)
+    /// (Knopf et al. 2003, eq. 16):
+    /// $\ln K(T) = \ln K_0 - \left[\left(\frac{\Delta H_0}{R} - \frac{\Delta c_{p,0}}{R}T_0 +
+    /// \frac{1}{2}\frac{c'}{R}T_0^2\right)\left(\frac{1}{T}-\frac{1}{T_0}\right) -
+    /// \left(\frac{\Delta c_{p,0}}{R} - \frac{c'}{R}T_0\right)\ln\frac{T}{T_0} -
+    /// \frac{1}{2}\frac{c'}{R}(T - T_0)\right]$,
+    /// i.e. $\Delta H^\circ(T) = \Delta H_0 + \Delta c_{p,0}(T-T_0) + \frac{1}{2}c'(T-T_0)^2$.
+    pub fn from_heat_capacity(
         stoichiometry: DVector<f64>,
         ln_k0: f64,
         t0: f64,
@@ -44,29 +68,24 @@ impl ReactionEquilibrium {
         dcp0: f64,
         dcp_dt: f64,
     ) -> Self {
-        Self {
-            stoichiometry,
-            ln_k0,
-            t0,
-            dh0,
-            dcp0,
-            dcp_dt,
-        }
+        let a3 = -(dh0 - dcp0 * t0 + 0.5 * dcp_dt * t0 * t0);
+        let a4 = dcp0 - dcp_dt * t0;
+        let a2 = 0.5 * dcp_dt;
+        let a1 = ln_k0 - a2 * t0 - a3 / t0 - a4 * t0.ln();
+        Self::new(stoichiometry, [a1, a2, a3, a4, 0.0, 0.0])
     }
 
     /// Natural logarithm of the equilibrium constant at the temperature `t` (K).
     pub fn ln_k(&self, t: f64) -> f64 {
-        let (t0, h, c, d) = (self.t0, self.dh0, self.dcp0, self.dcp_dt);
-        self.ln_k0
-            - ((h - c * t0 + 0.5 * d * t0 * t0) * (1.0 / t - 1.0 / t0)
-                - (c - d * t0) * (t / t0).ln()
-                - 0.5 * d * (t - t0))
+        let [a1, a2, a3, a4, a5, a6] = self.ln_k_coefficients;
+        a1 + a2 * t + a3 / t + a4 * t.ln() + a5 / (t * t) + a6 * t * t
     }
 
-    /// Standard reaction enthalpy at the temperature `t` (K) divided by R, in K.
+    /// Standard reaction enthalpy at the temperature `t` (K) divided by R, in K
+    /// ($T^2\,\mathrm{d}\ln K/\mathrm{d}T$).
     pub fn reaction_enthalpy(&self, t: f64) -> f64 {
-        let dt = t - self.t0;
-        self.dh0 + self.dcp0 * dt + 0.5 * self.dcp_dt * dt * dt
+        let [_, a2, a3, a4, a5, a6] = self.ln_k_coefficients;
+        a2 * t * t - a3 + a4 * t - 2.0 * a5 / t + 2.0 * a6 * t * t * t
     }
 }
 
