@@ -1,7 +1,8 @@
 """Batched insertion energies with a deployed NequIP model (TorchScript, nequip 0.5.x / 0.6.x).
 
 Same interface as feos_mlip.engine.InsertionEngine (used by compute_vext / refine_orientations):
-    eng.host, eng.guest, eng.energies(guest_positions) -> U (eV, float64), eng.E_host, eng.E_guest, eng.r_max
+    eng.host, eng.guest, eng.energies(guest_positions) -> U (eV, float64), eng.E_host, eng.E_guest, eng.r_max;
+    eng.energies_forces(guest_positions) -> (U, host coupling forces) for feos_mlip.flex
 
 U(config) = E(host + guest) - E(host) - E(guest, isolated), accumulated in float64 from the per-atom energies
 ('atomic_energy') minus the per-atom energies of the empty host and of the isolated guest.
@@ -163,6 +164,31 @@ class NequIPInsertionEngine:
 
     def energies(self, guest_positions):
         """Insertion energies (eV, float64 numpy) for guest_positions (B, n_guest, 3), Cartesian A."""
+        data, nb = self._batch(guest_positions)
+        out = self._call(data)
+        node = out["atomic_energy"].detach().double().reshape(nb, self.n_atoms)
+        return (node - self.ref_nodes[None]).sum(1).cpu().numpy()
+
+    def energies_forces(self, guest_positions):
+        """Insertion energies (B,) and host coupling forces (B, n_host, 3), eV/A, float64 numpy, as
+        feos_mlip.engine.InsertionEngine.energies_forces: f = F_host(host + guest) - F_host(host) = -dU/dR_host.
+        Calls the full model (autograd forces)."""
+        if not hasattr(self, "host_forces"):
+            ei, S = _neighbors(self.host.positions, self.cell, self.r_max)
+            data = {"pos": self.host_pos_t, "edge_index": torch.as_tensor(ei, device=self.device),
+                    "edge_cell_shift": torch.as_tensor(S, dtype=self._tdtype, device=self.device),
+                    "cell": self.cell_t, "atom_types": self.types_t[:self.n_host]}
+            with torch.enable_grad():
+                self.host_forces = self.model(data)["forces"].detach().double().cpu().numpy()
+        data, nb = self._batch(guest_positions)
+        with torch.enable_grad():
+            out = self.model(data)
+        node = out["atomic_energy"].detach().double().reshape(nb, self.n_atoms)
+        f = out["forces"].detach().double().reshape(nb, self.n_atoms, 3)[:, :self.n_host].cpu().numpy()
+        return (node - self.ref_nodes[None]).sum(1).cpu().numpy(), f - self.host_forces[None]
+
+    def _batch(self, guest_positions):
+        """Batched model input of host + guest for guest_positions (B, n_guest, 3), Cartesian A."""
         g = torch.as_tensor(np.asarray(guest_positions), device=self.device, dtype=self._tdtype)
         nb = g.shape[0]
         frac = g.mean(1, keepdim=True) @ self.inv_cell_t
@@ -185,9 +211,7 @@ class NequIPInsertionEngine:
                 "cell": self.cell_t[None].expand(nb, -1, -1).contiguous(),
                 "atom_types": self.types_t.repeat(nb), "batch": batch,
                 "ptr": torch.arange(nb + 1, device=self.device) * n}
-        out = self._call(data)
-        node = out["atomic_energy"].detach().double().reshape(nb, n)
-        return (node - self.ref_nodes[None]).sum(1).cpu().numpy()
+        return data, nb
 
 
 class NequIPCalculator:

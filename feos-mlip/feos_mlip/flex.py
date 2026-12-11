@@ -291,7 +291,9 @@ class FlexibleVext:
             if np.abs(d - np.round(d)).max() > 1e-6:
                 raise ValueError("symmetry-reduced points are not inversion images (x -> -x)")
         a, b, c = unit_cell.cell.array
-        self.perm_inv, self.err_inv = atom_permutation(host, -np.eye(3), a + b + c)
+        # inversion permutation of the host atoms; identity (not used) if no grid point is symmetry-reduced
+        self.perm_inv, self.err_inv = (atom_permutation(host, -np.eye(3), a + b + c) if self.inverted.any()
+                                       else (np.arange(len(host)), 0.0))
         # translations of the primitive cell inside the supercell (replicated cDFT density)
         reps = np.rint(np.linalg.solve(unit_cell.cell.array.T, host.cell.array.T).diagonal()).astype(int)
         self.translations = []
@@ -455,7 +457,7 @@ class FlexibleMLIPPore3D:
         return np.asarray(moles / si.MOL) / (self.framework_mass_amu * 1.0 * AMU_KG)
 
     def solve(self, bulk, density=None, ubar=None, solver=None, mixing=0.5, tol_u=1e-5, max_iter=200,
-              verbose=False):
+              verbose=False, mean_field=None):
         """Self-consistent finite-loading solution at the bulk state `bulk` (feos State).
 
         Outer loop: V_eff(ubar) -> feos profile -> rho -> F_k -> ubar_new = H+ (F_tot - F_k); damped Picard
@@ -464,7 +466,8 @@ class FlexibleMLIPPore3D:
 
         The basin field enters through V_ext in an outer loop, so the solved profile is self-consistent, but its grand
         potential and its temperature derivatives (enthalpy of adsorption) do not contain the mean-field term
-        (-F_mf) and the coupling is absent from feos' derivatives of the profile; use them only with this in mind."""
+        (-F_mf) and the coupling is absent from feos' derivatives of the profile; use them only with this in mind.
+        `mean_field`: optional feos.RegionMeanField on the feos grid, added to every profile."""
         import feos
         solver = solver or feos.DFTSolver().newton(max_iter=100)
         fv = self.fv
@@ -474,7 +477,7 @@ class FlexibleMLIPPore3D:
         for it in range(max_iter):
             e1 = fv.mean_field(np.zeros(self.n_coarse), ubar, self.label, self.cumulant)[0] if it == 0 else v_eff
             pot = self._potential(e1 / KB_EV)
-            prof = feos.PoreProfile(self.grid, bulk, pot, density=density).solve(solver)
+            prof = feos.PoreProfile(self.grid, bulk, pot, density=density, mean_field=mean_field).solve(solver)
             density = prof.density
             rho = self.coarse_density(prof)
             v_eff, u_new, Fk, pi = fv.mean_field(rho, ubar, self.label, self.cumulant)
@@ -492,7 +495,8 @@ class FlexibleMLIPPore3D:
             raise RuntimeError(f"mean field not converged after {max_iter} iterations (max|du| {du:.2e} A)")
         # final profile with the converged ubar
         v_eff, _, Fk, pi = fv.mean_field(rho, ubar, self.label, self.cumulant)
-        prof = feos.PoreProfile(self.grid, bulk, self._potential(v_eff / KB_EV), density=density).solve(solver)
+        prof = feos.PoreProfile(self.grid, bulk, self._potential(v_eff / KB_EV), density=density,
+                                 mean_field=mean_field).solve(solver)
         rho = self.coarse_density(prof)
         Fk = fv.basin_forces(rho, fv.mean_field(rho, ubar, self.label, self.cumulant)[3], self.label)
         u_mean = fv.framework.displacement(fv.total_force(Fk))
